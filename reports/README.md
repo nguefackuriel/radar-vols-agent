@@ -1,8 +1,8 @@
-# Rapports du mode ombre
+# Shadow mode reports
 
-Chaque matin, l'agent open source et l'agent en production tournent à la même heure, à partir
-du même état. Vers 10 h 45, `radar compare --recheck --push` ajoute ici :
+Every morning the open source agent and the production agent run at the same time, from the
+same state. Around 10:45, `radar compare --recheck --push` adds here:
 
-- `AAAA-MM-JJ.md` : nouveaux vols et hôtels trouvés par chacun, recouvrement, expirations,
-  contre-vérification immédiate des écarts sur Google Flights ;
-- `history.csv` : une ligne par jour, pour suivre la convergence avant de basculer en mode réel.
+- `YYYY-MM-DD.md`: new flights and hotels found by each agent, overlap, expired deals, and a
+  second check of every difference on Google Flights right away;
+- `history.csv`: one line per day, to follow how close the two agents are before going live.

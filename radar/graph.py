@@ -1,11 +1,11 @@
-"""Orchestration de l'agent avec LangGraph : un graphe d'états, un nœud par étape.
+"""Agent orchestration with LangGraph: a state graph with one node per step.
 
-  sync → scan_flights → read_signals → select_flights → verify_flights
-       → scan_hotels → select_hotels → verify_hotels → update_db → publish → notify → report
+  sync -> scan_flights -> read_signals -> select_flights -> verify_flights
+       -> scan_hotels -> select_hotels -> verify_hotels -> update_db -> publish -> notify -> report
 
-Le modèle local intervient dans read_signals (agent à outils), select_flights (ville -> aéroport)
-et, en secours, dans scan_flights (réparation de l'extraction). Tout le reste est du code
-déterministe : les prix publiés sont toujours lus sur Google, jamais générés.
+The local model is used in read_signals (tool-calling agent), select_flights (city -> airport)
+and, as a fallback, in scan_flights (extraction repair). Everything else is deterministic
+code: published prices are always read on Google, never generated.
 """
 from __future__ import annotations
 
@@ -60,11 +60,11 @@ class Ctx:
     llm: Any
     now: datetime = field(default_factory=utc_now)
     only: str = "all"                 # all | flights | hotels
-    explore_pages: dict | None = None  # pour les essais rapides
+    explore_pages: dict | None = None  # for quick tests
     hotel_cities: list | None = None
-    reference: dict | None = None      # data.json de départ (mode ombre)
+    reference: dict | None = None      # starting data.json (shadow mode)
     signal_reader: Any = None
-    limits: dict = field(default_factory=dict)   # plafonds réduits pour les essais rapides
+    limits: dict = field(default_factory=dict)   # smaller caps for quick tests
 
     @property
     def today(self) -> date:
@@ -86,11 +86,11 @@ def build(ctx: Ctx):
             ref = ctx.reference if ctx.reference is not None else dataset.fetch_reference()
             (s.run_dir(ctx.day) / "start.json").write_text(dataset.dumps(ref), encoding="utf-8")
             ctx.store.replace_all(dataset.to_docs(ref))
-            log.info("état de départ copié de l'agent en production : %d vols, %d hôtels",
+            log.info("starting state copied from the production agent: %d flights, %d hotels",
                      len(ref.get("deals", [])), len(ref.get("hotels", [])))
         n = geo.seed(list(ctx.store.all("deals").values()))
         if n:
-            log.info("géo : %d correspondances apprises des données publiées", n)
+            log.info("geo: learned %d city -> airport pairs from published data", n)
         return {"problems": []}
 
     def scan_flights(state: State) -> State:
@@ -119,15 +119,15 @@ def build(ctx: Ctx):
                               limit=ctx.limits.get("flights", C.FLIGHT_NEW_MAX))
         a = a[:ctx.limits.get("flight_rechecks", C.FLIGHT_RECHECK_MAX)]
         missing = len({r.city for r in rows} - set(g))
-        problems = [f"{missing} villes Explorer sans aéroport identifié"] if missing else []
-        log.info("candidats vols : %d revérifications, %d nouveaux", len(a), len(b))
+        problems = [f"{missing} Explorer cities with no airport found"] if missing else []
+        log.info("flight candidates: %d to check again, %d new", len(a), len(b))
         return {"flight_cands": a + b, "problems": problems}
 
     def verify_flights(state: State) -> State:
         res = []
         for c in state.get("flight_cands", []):
             r = verify_flight(ctx.browser, c)
-            log.info("vol %s %s->%s %s : %s", c.kind, c.origin, c.dest, c.depart,
+            log.info("flight %s %s->%s %s: %s", c.kind, c.origin, c.dest, c.depart,
                      r.numbers if r.numbers else (r.error or (r.check.trend[:60] if r.check else "?")))
             res.append(r)
         return {"flight_results": res}
@@ -148,14 +148,14 @@ def build(ctx: Ctx):
         b = select.hotel_new(state.get("hotel_scans", []), hotels, ctx.today,
                              limit=ctx.limits.get("hotels", C.HOTEL_NEW_MAX))
         a = a[:ctx.limits.get("hotel_rechecks", C.HOTEL_RECHECK_MAX)]
-        log.info("candidats hôtels : %d revérifications, %d nouveaux", len(a), len(b))
+        log.info("hotel candidates: %d to check again, %d new", len(a), len(b))
         return {"hotel_cands": a + b}
 
     def verify_hotels(state: State) -> State:
         res = []
         for c in state.get("hotel_cands", []):
             r = verify_hotel(ctx.browser, c)
-            log.info("hôtel %s %s (%s) : %s", c.kind, c.name, c.city, f"{r.pct} %" if r.confirmed else r.reason)
+            log.info("hotel %s %s (%s): %s", c.kind, c.name, c.city, f"{r.pct} %" if r.confirmed else r.reason)
             res.append(r)
         return {"hotel_results": res}
 
@@ -190,7 +190,7 @@ def build(ctx: Ctx):
         d = s.run_dir(ctx.day) / "emails"
         d.mkdir(exist_ok=True)
         for to, subj, body in mails:
-            (d / f"{to.split('@')[0]}.txt").write_text(f"À : {to}\nObjet : {subj}\n\n{body}\n", encoding="utf-8")
+            (d / f"{to.split('@')[0]}.txt").write_text(f"To: {to}\nSubject: {subj}\n\n{body}\n", encoding="utf-8")
         problems = notify.send(s, mails) if s.live else []
         return {"mail_problems": problems}
 

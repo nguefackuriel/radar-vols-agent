@@ -1,8 +1,8 @@
-"""Navigateur Chromium piloté par Playwright (affiché dans un écran virtuel Xvfb).
+"""Chromium driven by Playwright (shown on a virtual Xvfb screen).
 
-On exécute dans la page exactement les mêmes scripts JavaScript que l'agent d'origine.
-Google Flights Explorer ne charge pas sa carte dans un onglet caché ou sans affichage :
-d'où le mode « affiché » par défaut (BROWSER_HEADLESS=0) sous xvfb-run dans le conteneur.
+The page runs exactly the same JavaScript extractors as the original agent.
+Google Flights Explorer does not load its map in a hidden tab or without a screen,
+so the browser is shown by default (BROWSER_HEADLESS=0), inside xvfb-run.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def load_js(name: str) -> str:
 
 
 def wrap(script: str) -> str:
-    """Les scripts finissent par « OUT » (valeur renvoyée) : on les place dans une fonction async."""
+    """The scripts end with OUT (the returned value): wrap them in an async function."""
     body = script.rstrip().rstrip(";")
     if body.endswith("OUT"):
         body = body[:-3].rstrip().rstrip(";")
@@ -40,7 +40,7 @@ class Browser:
             user_data_dir=str(self.s.profile_dir), headless=self.s.headless, locale="fr-CA",
             timezone_id="America/Toronto", viewport={"width": 1440, "height": 1000},
             extra_http_headers={"Accept-Language": "fr-CA,fr;q=0.9,en;q=0.6"},
-            # --disable-dev-shm-usage : /dev/shm est souvent minuscule dans les conteneurs (Jupyter, Docker)
+            # --disable-dev-shm-usage: /dev/shm is often tiny in containers (Jupyter, Docker)
             args=["--lang=fr-CA", "--disable-blink-features=AutomationControlled", "--no-first-run",
                   "--disable-dev-shm-usage"],
         )
@@ -69,13 +69,13 @@ class Browser:
                 self.page.goto(url, wait_until="domcontentloaded", timeout=60_000)
                 self._consent()
                 return
-            except Exception as e:  # délai dépassé, réseau
-                log.warning("navigation échouée (%s) : %s", attempt + 1, e)
+            except Exception as e:  # timeout, network
+                log.warning("navigation failed (%s): %s", attempt + 1, str(e).splitlines()[0][:200])
                 time.sleep(3)
-        raise RuntimeError(f"page injoignable : {url[:90]}")
+        raise RuntimeError(f"page not reachable: {url[:90]}")
 
     def _consent(self) -> None:
-        """Page de consentement Google (rare au Canada) : on choisit l'option la plus protectrice."""
+        """Google consent page (rare in Canada): pick the most private option."""
         if "consent.google" not in self.page.url:
             return
         for label in ("Tout refuser", "Reject all"):
@@ -86,7 +86,7 @@ class Browser:
                 return
 
     def run(self, url: str, script: str, settle_ms: int = 0) -> str:
-        """Ouvre l'URL puis exécute un des scripts de radar/js (par son nom)."""
+        """Open the URL, then run one of the radar/js scripts (by name)."""
         self.goto(url)
         if settle_ms:
             self.page.wait_for_timeout(settle_ms)
@@ -95,7 +95,7 @@ class Browser:
         return str(out or "")
 
     def text(self, url: str, limit: int = 60_000) -> str:
-        """Texte visible d'une page (repli pour les sites d'aubaines qui refusent les requêtes simples)."""
+        """Visible text of a page (fallback for deal sites that refuse plain requests)."""
         self.goto(url)
         self.page.wait_for_timeout(2500)
         return (self.page.evaluate("document.body.innerText") or "")[:limit]

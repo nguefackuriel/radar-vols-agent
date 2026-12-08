@@ -1,7 +1,7 @@
-"""Lecture des sorties texte des quatre scripts JavaScript (radar/js/*.js).
+"""Parse the text output of the four JavaScript extractors (radar/js/*.js).
 
-Les scripts sont exactement ceux de l'agent d'origine ; ces fonctions transforment
-leur sortie en objets Python, sans rien deviner.
+The scripts are exactly those of the original agent; these functions turn
+their output into Python objects, without guessing anything.
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def parse_explore(out: str, origin: str = "", region_page: str = "") -> ExploreP
     return ExplorePage(title.strip(), count, rows)
 
 
-# ------------------------------------------------------------------ Vérification d'un vol
+# ------------------------------------------------------------------ Flight check
 
 @dataclass
 class FlightCheck:
@@ -58,7 +58,7 @@ class FlightCheck:
     trend: str
     aria: str
     duration: str
-    below_usual: int | None = None   # X dans « X $CA de moins que le prix habituel »
+    below_usual: int | None = None   # X in "X $CA de moins que le prix habituel"
     level: str = ""                  # bas | habituel | eleve | ""
     airline: str = ""
     stops: int | None = None
@@ -68,7 +68,7 @@ class FlightCheck:
         return self.level == "bas" and bool(self.below_usual) and bool(self.price)
 
     def numbers(self) -> tuple[int, int, int, int] | None:
-        """(price, usual, saving, pct) selon la règle : usual = price + X ; pct = arrondi(X / usual × 100)."""
+        """(price, usual, saving, pct) by the rule: usual = price + X ; pct = round(X / usual * 100)."""
         if not self.confirmed:
             return None
         usual = self.price + self.below_usual
@@ -104,12 +104,12 @@ def parse_flight_check(out: str) -> FlightCheck:
 
 
 def title_matches_origin(title: str, origin_city: str) -> bool:
-    """« Burlington vers Austin | Google Flights » commence bien par la ville de départ."""
+    """'Burlington vers Austin | Google Flights' starts with the departure city."""
     t = norm(title)
     return " vers " in f" {t} " and t.startswith(norm(origin_city))
 
 
-# ------------------------------------------------------------------ Balayage d'une ville (Google Hôtels)
+# ------------------------------------------------------------------ City scan (Google Hotels)
 
 @dataclass
 class HotelRow:
@@ -161,7 +161,7 @@ def parse_hotel_scan(out: str) -> HotelScan:
     return scan
 
 
-# ------------------------------------------------------------------ Fiche d'un hôtel
+# ------------------------------------------------------------------ Hotel page
 
 STARS = {"une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5}
 

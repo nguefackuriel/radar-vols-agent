@@ -1,4 +1,4 @@
-"""Petits outils déterministes : liens Google Flights, dates en français, normalisation."""
+"""Small deterministic helpers: Google Flights links, French dates, text cleanup."""
 from __future__ import annotations
 
 import base64
@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("America/Toronto")
 
 # ------------------------------------------------------------------ Lien Google Flights
-# Même encodeur que l'agent d'origine (paramètre tfs, aller-retour, 1 adulte, économie).
+# Same encoder as the original agent (tfs parameter, round trip, 1 adult, economy).
 
 def _s(f: int, b: bytes | str) -> bytes:
     b = b.encode() if isinstance(b, str) else b
@@ -31,7 +31,7 @@ def flights_url(origin: str, dest: str, depart: str, ret: str) -> str:
 # ------------------------------------------------------------------ Texte
 
 def norm(s: str) -> str:
-    """minuscules, sans accents ni ponctuation, espaces simples (pour comparer des noms)."""
+    """Lower case, no accents or punctuation, single spaces (to compare names)."""
     s = unicodedata.normalize("NFKD", s or "")
     s = "".join(c for c in s if not unicodedata.combining(c))
     s = re.sub(r"[^a-z0-9]+", " ", s.lower())
@@ -39,7 +39,7 @@ def norm(s: str) -> str:
 
 
 def spaces(s: str) -> str:
-    """remplace les espaces insécables et fines par des espaces simples."""
+    """Replace no-break and thin spaces with normal spaces."""
     return re.sub(r"[    ]", " ", s or "")
 
 
@@ -86,7 +86,7 @@ _RANGE = re.compile(
 
 
 def parse_range(text: str, today: date) -> tuple[date, date] | None:
-    """« 15–22 janv. 2027 », « 24 janv. – 1 févr. 2027 », « 30 nov. – 8 déc. » -> (départ, retour)."""
+    """'15–22 janv. 2027', '24 janv. – 1 févr. 2027', '30 nov. – 8 déc.' -> (depart, return)."""
     m = _RANGE.match(spaces(text).strip())
     if not m:
         return None
@@ -116,7 +116,7 @@ _SHORT = re.compile(r"(\d{1,2})\s+([a-zéûè]+)\.?")
 
 
 def parse_shown_dates(text: str) -> list[tuple[int, int]]:
-    """« ven. 8 janv. → dim. 10 janv. » -> [(8, 1), (10, 1)] (jour, mois)."""
+    """'ven. 8 janv. → dim. 10 janv.' -> [(8, 1), (10, 1)] (day, month)."""
     out = []
     for d, mo in _SHORT.findall(spaces(text)):
         n = month_num(mo)
@@ -132,15 +132,15 @@ def dates_match(shown: str, checkin: str, checkout: str) -> bool:
 
 
 def fridays(today: date, lo: int = 12, hi: int = 45, count: int = 5) -> list[date]:
-    """Les `count` vendredis à partir d'aujourd'hui + lo (ils tombent avant + hi, sauf
-    quand la fenêtre n'en contient que 4 : on prend alors le vendredi suivant)."""
+    """`count` Fridays from today + lo (they fall before today + hi, except when the
+    window holds only 4: then the next Friday is used)."""
     d = today + timedelta(days=lo)
     d += timedelta(days=(4 - d.weekday()) % 7)
     return [d + timedelta(days=7 * k) for k in range(count)]
 
 
 def hotel_query(city_query: str, checkin: date, checkout: date) -> str:
-    """« hôtels à Banff du 8 janvier au 10 janvier 2027 »"""
+    """Google Hotels query in French, e.g. 'hôtels à Banff du 8 janvier au 10 janvier 2027'."""
     return (f"hôtels à {city_query} du {checkin.day} {MONTH_NAMES[checkin.month]} "
             f"au {checkout.day} {MONTH_NAMES[checkout.month]} {checkout.year}")
 
@@ -170,7 +170,7 @@ def stops_label(n: int) -> str:
 
 
 def reviews_count(s: str) -> int:
-    """« 230 » -> 230 ; « 1,0 k » -> 1000 ; « 1,5 k » -> 1500."""
+    """'230' -> 230 ; '1,0 k' -> 1000 ; '1,5 k' -> 1500."""
     s = spaces(s or "").strip().lower()
     m = re.match(r"^([\d\s]+(?:[,.]\d+)?)\s*k$", s)
     if m:
@@ -209,14 +209,14 @@ def local_today(now: datetime) -> date:
 
 
 def fr_range(depart: str, ret: str) -> str:
-    """« du 24 janv. au 1 févr. 2027 »"""
+    """French date range for emails: 'du 24 janv. au 1 févr. 2027'."""
     a, b = date.fromisoformat(depart), date.fromisoformat(ret)
     left = f"{a.day} {MONTH_ABBR[a.month]}" + (f" {a.year}" if a.year != b.year else "")
     return f"du {left} au {b.day} {MONTH_ABBR[b.month]} {b.year}"
 
 
 def fr_weekend(checkin: str, checkout: str, nights: int = 2) -> str:
-    """« du ven. 23 au dim. 25 oct., 2 nuits »"""
+    """French weekend for emails: 'du ven. 23 au dim. 25 oct., 2 nuits'."""
     a, b = date.fromisoformat(checkin), date.fromisoformat(checkout)
     left = f"{DAY_ABBR[a.weekday()]} {a.day}" + (f" {MONTH_ABBR[a.month]}" if a.month != b.month else "")
     return f"du {left} au {DAY_ABBR[b.weekday()]} {b.day} {MONTH_ABBR[b.month]}, {nights} nuits"

@@ -1,7 +1,7 @@
-"""data.json : le fichier lu par la page publique.
+"""data.json: the file read by the public page.
 
-`build` reproduit exactement tools/build_data.py du dépôt radar-vols-montreal ;
-`load_reference` fait l'inverse (data.json -> documents) pour le mode ombre.
+`build` gives exactly the same output as tools/build_data.py in radar-vols-montreal;
+`to_docs` does the reverse (data.json -> documents) for shadow mode.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def build(deals: dict[str, dict], hotels: dict[str, dict], meta: dict, now: date
     now = now or datetime.now(timezone.utc)
     cut = (now - timedelta(days=KEEP_EXPIRED_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     recent = lambda x: x.get("status") != "expired" or str(x.get("lastSeenAt") or x.get("foundAt") or "") >= cut
-    # même ordre que l'export de la base (un fichier <id>.json par document, triés par nom)
+    # same order as the database export (one <id>.json file per document, sorted by name)
     ds = [deals[i] for i in sorted(deals, key=lambda i: i + ".json")]
     ds = [{k: d[k] for k in FLIGHT if k in d} for d in ds if d.get("origin") and d.get("dest")]
     hs = [hotels[i] for i in sorted(hotels, key=lambda i: i + ".json")]
@@ -41,14 +41,14 @@ def dumps(data: dict) -> str:
 
 
 def to_docs(data: dict) -> dict[str, dict[str, dict]]:
-    """data.json -> collections {deals, hotels, meta} avec les identifiants de la base d'origine."""
+    """data.json -> {deals, hotels, meta} collections, with the ids of the original database."""
     deals = {deal_id(d["origin"], d["dest"], d["depart"]): dict(d) for d in data.get("deals", [])}
     hotels = {hotel_id(h["city"], h["name"], h["checkin"]): dict(h) for h in data.get("hotels", [])}
     return {"deals": deals, "hotels": hotels, "meta": {"status": dict(data.get("meta", {}))}}
 
 
 def fetch_reference(url: str = REFERENCE_DATA_URL, timeout: float = 30) -> dict:
-    """Télécharge le data.json publié (paramètre ?t= pour contourner le cache de raw.githubusercontent.com)."""
+    """Download the published data.json (?t= skips the raw.githubusercontent.com cache)."""
     import time
     sep = "&" if "?" in url else "?"
     r = httpx.get(f"{url}{sep}t={int(time.time())}", timeout=timeout, follow_redirects=True,

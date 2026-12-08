@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "radar-vols-agent"
 version = "0.1.0"
-description = "Agent IA open source qui repère les vols et hôtels en rabais au départ de Montréal (Qwen + vLLM + LangGraph + Playwright)."
+description = "Open source AI agent that finds cheap flights from Montreal and hotel deals in Canada (Qwen + Ollama or vLLM + LangGraph + Playwright)."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "Uriel Nguefack Yefou" }]
 dependencies = [
   "playwright>=1.55",

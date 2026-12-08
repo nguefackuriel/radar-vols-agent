@@ -22,7 +22,7 @@ def reference():
 
 
 class FakeBrowser:
-    """Rejoue les sorties réelles des scripts, adaptées à l'URL demandée."""
+    """Replays real script outputs, adjusted to the requested URL."""
 
     def __init__(self, trend=True):
         self.calls = []
@@ -71,7 +71,7 @@ class FakeBrowser:
 
 
 class FakeLLM:
-    """Modèle factice : répond aux demandes de géographie à partir d'une table."""
+    """Fake model: answers place questions from a table."""
 
     TABLE = {"Paris": "CDG", "Lisbonne": "LIS", "Athènes": "ATH", "Archipel de Santorin": "JTR",
              "Reykjavík": "KEF", "Cracovie": "KRK", "Valence": "VLC", "Cancún": "CUN"}

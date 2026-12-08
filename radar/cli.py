@@ -1,4 +1,4 @@
-"""Ligne de commande : radar run | sync | compare | doctor | llm-check."""
+"""Command line: radar run | sync | compare | doctor."""
 from __future__ import annotations
 
 import argparse
@@ -40,19 +40,19 @@ def cmd_run(a, s: Settings) -> int:
         ctx = Ctx(settings=s, store=store, browser=browser, llm=llm, only=a.only, **ctx_kw)
         out = run(ctx)
     print(out.get("alert", ""))
-    print(f"\nDossier de l'exécution : {s.run_dir(ctx.day)}")
+    print(f"\nRun folder: {s.run_dir(ctx.day)}")
     return 0
 
 
 # ------------------------------------------------------------------ sync
 def cmd_sync(a, s: Settings) -> int:
-    """Copie l'état publié par l'agent en production dans la base locale (avant de passer en mode réel)."""
+    """Copy the state published by the production agent into the local database (before going live)."""
     from .geo import Geo
     ref = dataset.fetch_reference()
     store = Store(s.db_path)
     store.replace_all(dataset.to_docs(ref))
     n = Geo(store).seed(ref.get("deals", []))
-    print(f"{len(ref['deals'])} vols et {len(ref['hotels'])} hôtels importés ; {n} villes apprises.")
+    print(f"{len(ref['deals'])} flights and {len(ref['hotels'])} hotels imported; {n} cities learned.")
     return 0
 
 
@@ -62,13 +62,13 @@ def cmd_compare(a, s: Settings) -> int:
     day = a.date or local_today(utc_now()).isoformat()
     rd = s.data_dir / "runs" / day
     if not (rd / "data.json").exists():
-        print(f"Pas d'exécution open source le {day} ({rd}).")
+        print(f"No open source run on {day} ({rd}).")
         return 1
     start, oss = load(rd / "start.json"), load(rd / "data.json")
     prod = load(Path(a.reference)) if a.reference else dataset.fetch_reference()
     if prod.get("meta", {}).get("lastRunAt", "")[:10] < day and not a.force:
-        print(f"L'agent en production n'a pas encore publié son exécution du {day} "
-              f"(dernière : {prod.get('meta', {}).get('lastRunAt')}). Réessaie plus tard ou --force.")
+        print(f"The production agent has not published its {day} run yet "
+              f"(last: {prod.get('meta', {}).get('lastRunAt')}). Try again later or use --force.")
         return 2
     run_info = load(rd / "run.json") if (rd / "run.json").exists() else None
     r = compare(start, prod, oss, day, run_info)
@@ -83,13 +83,13 @@ def cmd_compare(a, s: Settings) -> int:
         from .publish import push_files
         changed = push_files(s, s.reports_repo, {f"reports/{day}.md": out / f"{day}.md",
                                                  "reports/history.csv": out / "history.csv"},
-                             f"Rapport du mode ombre ({day})")
-        print("Rapport publié." if changed else "Rapport inchangé.")
+                             f"Shadow mode report ({day})")
+        print("Report published." if changed else "Report unchanged.")
     return 0
 
 
 def _recheck(s: Settings, r: dict) -> dict:
-    """Revérifie tout de suite les vols trouvés par un seul des deux agents."""
+    """Check again right now the flights found by only one of the two agents."""
     from .browser import Browser
     from .flights import FlightCandidate, verify_flight
     d = r["_detail"]
@@ -103,8 +103,8 @@ def _recheck(s: Settings, r: dict) -> dict:
             res = verify_flight(b, c)
             n = res.numbers
             ok += bool(n and n[3] >= C.FLIGHT_MIN_PCT)
-            verdict = f"confirmé à {n[0]} $ (−{n[3]} %)" if n else (res.error or "tendance non confirmée")
-            lines.append(f"[{who}] {x['origin']}→{x['dest']} {x['depart']} ({x['price']} $, −{x['pct']} %) : {verdict}")
+            verdict = f"confirmed at {n[0]} $ (-{n[3]} %)" if n else (res.error or "trend not confirmed")
+            lines.append(f"[{who}] {x['origin']} to {x['dest']} {x['depart']} ({x['price']} $, -{x['pct']} %): {verdict}")
     return {"lines": lines, "confirmed": ok, "checked": len(lines)}
 
 
@@ -123,7 +123,7 @@ def cmd_doctor(a, s: Settings) -> int:
         except Exception as e:
             ok, info = False, f"{type(e).__name__}: {e}"
         results.append((ok, name, info))
-        print(f"{'✔' if ok else '✘'} {name} — {info} ({time.time() - t0:.0f} s)", flush=True)
+        print(f"{'✔' if ok else '✘'} {name}: {info} ({time.time() - t0:.0f} s)", flush=True)
 
     store = Store(":memory:")
     llm = _llm(s, store, wait=a.wait)
@@ -131,62 +131,62 @@ def cmd_doctor(a, s: Settings) -> int:
     def llm_json():
         from .geo import Geo
         g = Geo(store, llm).resolve(["Archipel de Santorin", "Reykjavík", "Cracovie"])
-        return len(g) == 3, ", ".join(f"{k} → {v['iata']}" for k, v in g.items()) or "aucune réponse"
-    check("modèle local (JSON contraint)", llm_json)
+        return len(g) == 3, ", ".join(f"{k} -> {v['iata']}" for k, v in g.items()) or "no answer"
+    check("local model (constrained JSON)", llm_json)
 
     def llm_tools():
-        tools = {"add": ({"description": "additionne", "parameters": {"type": "object", "properties": {
+        tools = {"add": ({"description": "add two numbers", "parameters": {"type": "object", "properties": {
             "a": {"type": "integer"}, "b": {"type": "integer"}}, "required": ["a", "b"]}}, lambda a, b: a + b),
-                 "answer": ({"description": "réponse finale", "parameters": {"type": "object", "properties": {
+                 "answer": ({"description": "final answer", "parameters": {"type": "object", "properties": {
                      "value": {"type": "integer"}}, "required": ["value"]}}, lambda value: value)}
-        v = llm.run_tools([{"role": "user", "content": "Calcule 1234 + 4321 avec l'outil add, puis donne la "
-                                                       "réponse avec answer."}], tools, "doctor", "answer", 6)
-        return v == 5555, f"réponse {v}"
-    check("modèle local (appels d'outils)", llm_tools)
+        v = llm.run_tools([{"role": "user", "content": "Compute 1234 + 4321 with the add tool, then give the "
+                                                       "result with answer."}], tools, "doctor", "answer", 6)
+        return v == 5555, f"answer {v}"
+    check("local model (tool calls)", llm_tools)
 
     today = local_today(utc_now())
     with Browser(s) as b:
         def explore():
             p = parse_explore(b.run(C.EXPLORE_URL.format(origin="YUL", region="Europe"), "explore"))
-            return len(p.rows) > 5, f"« {p.title} », {len(p.rows)} destinations"
+            return len(p.rows) > 5, f"'{p.title}', {len(p.rows)} destinations"
         check("Google Flights Explorer", explore)
 
         def gf():
             dep = today + timedelta(days=40)
             fc = parse_flight_check(b.run(flights_url("YUL", "LIS", dep.isoformat(),
                                                       (dep + timedelta(days=7)).isoformat()), "flight_check"))
-            return bool(fc.price), f"« {fc.title} », prix {fc.price}, tendance « {fc.trend[:70]} »"
-        check("Google Flights (vérification)", gf)
+            return bool(fc.price), f"'{fc.title}', price {fc.price}, trend '{fc.trend[:70]}'"
+        check("Google Flights (flight check)", gf)
 
         def gh():
             p = plan(today, C.HOTEL_CITIES[10:11])[0]
             sc = parse_hotel_scan(b.run(p.url, "hotel_scan"))
-            return sc.filter_on and sc.offers > 0, f"{sc.city} | {sc.shown_dates} | offres={sc.offers} | lues={sc.read}"
-        check("Google Hôtels", gh)
+            return sc.filter_on and sc.offers > 0, f"{sc.city} | {sc.shown_dates} | offers={sc.offers} | read={sc.read}"
+        check("Google Hotels", gh)
 
     for site in C.SIGNAL_SITES:
-        check(f"site {site['source']}", lambda site=site: (lambda r: (r.status_code == 200, f"HTTP {r.status_code}"))(
+        check(f"deal site {site['source']}", lambda site=site: (lambda r: (r.status_code == 200, f"HTTP {r.status_code}"))(
             httpx.get(site["url"], timeout=20, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"})))
-    check("data.json de la production", lambda: (lambda d: (bool(d.get("deals")),
-          f"{len(d['deals'])} vols, dernière exécution {d['meta'].get('lastRunAt')}"))(dataset.fetch_reference()))
+    check("production data.json", lambda: (lambda d: (bool(d.get("deals")),
+          f"{len(d['deals'])} flights, last run {d['meta'].get('lastRunAt')}"))(dataset.fetch_reference()))
     if s.git_token:
         from .publish import _git
-        check("jeton GitHub", lambda: (bool(_git(["ls-remote", f"https://github.com/{s.site_repo}.git", "HEAD"],
+        check("GitHub token", lambda: (bool(_git(["ls-remote", f"https://github.com/{s.site_repo}.git", "HEAD"],
                                                   None, s.git_token, s)), s.site_repo))
     if s.smtp_user:
         import smtplib, ssl
         def smtp():
             with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, context=ssl.create_default_context(), timeout=30) as m:
                 m.login(s.smtp_user, s.smtp_password)
-            return True, f"connexion {s.smtp_user} (aucun envoi)"
+            return True, f"login {s.smtp_user} (nothing sent)"
         check("SMTP", smtp)
     bad = [n for ok, n, _ in results if not ok]
-    print("\nTout est prêt." if not bad else f"\nÀ corriger : {', '.join(bad)}")
+    print("\nAll good." if not bad else f"\nTo fix: {', '.join(bad)}")
     return 1 if bad else 0
 
 
 def load_dotenv(path: Path) -> None:
-    """Lit .env (KEY=valeur) sans écraser les variables déjà définies."""
+    """Read .env (KEY=value) without overwriting variables that are already set."""
     import os
     if not path.exists():
         return
@@ -202,23 +202,23 @@ def load_dotenv(path: Path) -> None:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="radar", description="Agent Radar Vols (open source)")
+    p = argparse.ArgumentParser(prog="radar", description="Radar Vols agent (open source)")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run", help="exécution complète")
+    r = sub.add_parser("run", help="full run")
     r.add_argument("--mode", choices=["shadow", "live"])
     r.add_argument("--only", choices=["all", "flights", "hotels"], default="all")
-    r.add_argument("--quick", action="store_true", help="essai rapide (2 pages Explorer, 2 villes)")
-    r.add_argument("--no-llm", action="store_true", help="sans modèle (cache géo seulement, pas de signaux)")
-    sub.add_parser("sync", help="importer l'état publié par l'agent en production")
-    c = sub.add_parser("compare", help="rapport du mode ombre")
+    r.add_argument("--quick", action="store_true", help="quick test (2 Explorer pages, 2 cities)")
+    r.add_argument("--no-llm", action="store_true", help="no model (place cache only, no deal-site leads)")
+    sub.add_parser("sync", help="import the state published by the production agent")
+    c = sub.add_parser("compare", help="shadow mode report")
     c.add_argument("--date")
-    c.add_argument("--reference", help="data.json de la production (sinon téléchargé)")
-    c.add_argument("--recheck", action="store_true", help="revérifier les écarts sur Google Flights")
-    c.add_argument("--push", action="store_true", help="publier le rapport dans le dépôt de l'agent")
+    c.add_argument("--reference", help="production data.json (downloaded if not given)")
+    c.add_argument("--recheck", action="store_true", help="check the differences again on Google Flights")
+    c.add_argument("--push", action="store_true", help="publish the report to the agent repository")
     c.add_argument("--force", action="store_true")
-    d = sub.add_parser("doctor", help="vérifier le modèle, Google, les sites et les accès")
-    d.add_argument("--wait", type=int, default=60, help="secondes d'attente du modèle")
+    d = sub.add_parser("doctor", help="check the model, Google, the deal sites and the access keys")
+    d.add_argument("--wait", type=int, default=60, help="seconds to wait for the model")
     a = p.parse_args(argv)
     load_dotenv(Path(".env"))
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,

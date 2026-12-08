@@ -20,7 +20,7 @@ def deal(o, d, dep, pct=20, price=500, status="active", seen=NOW, dest_city="X")
 
 
 def test_reference_state_is_a_fixed_point_of_the_rules(reference):
-    """L'état publié par la production respecte déjà toutes nos règles d'expiration et de variété."""
+    """The state published by production already follows all our expiry and variety rules."""
     docs = dataset.to_docs(reference)
     deals, hotels = copy.deepcopy(docs["deals"]), copy.deepcopy(docs["hotels"])
     ch = rules.Changes()
@@ -31,10 +31,10 @@ def test_reference_state_is_a_fixed_point_of_the_rules(reference):
 
 def test_flight_rechecks_order():
     deals = {
-        "a": deal("YUL", "LIS", "2026-12-15"),                                   # départ < 10 jours
-        "b": deal("YUL", "MAD", "2027-02-01", seen=NOW - timedelta(hours=50)),   # vu il y a 50 h
-        "c": deal("YUL", "BCN", "2027-02-01", seen=NOW - timedelta(hours=60)),   # plus ancien
-        "d": deal("YUL", "OPO", "2027-02-01", seen=NOW - timedelta(hours=10)),   # vu hier : pas revérifié
+        "a": deal("YUL", "LIS", "2026-12-15"),                                   # departure < 10 days
+        "b": deal("YUL", "MAD", "2027-02-01", seen=NOW - timedelta(hours=50)),   # seen 50 h ago
+        "c": deal("YUL", "BCN", "2027-02-01", seen=NOW - timedelta(hours=60)),   # older
+        "d": deal("YUL", "OPO", "2027-02-01", seen=NOW - timedelta(hours=10)),   # seen yesterday: not checked again
         "e": deal("YUL", "FCO", "2026-12-12", status="expired"),
     }
     out = select.flight_rechecks(deals, NOW, TODAY)
@@ -52,15 +52,15 @@ def test_flight_new_rules():
            "Dakar": {"iata": "DSS", "country": "Sénégal", "region": "Afrique", "cc": "SN"}}
     R = lambda c, dates, price, stops="1 escale", dur="9 h", o="YUL": ExploreRow(c, dates, stops, dur, price, o, "anywhere")
     rows = [
-        R("Lisbonne", "1–8 févr. 2027", 580),            # route active, seulement 3 % moins chère -> exclue
-        R("Athènes", "1–8 févr. 2027", 700),             # destination déjà 2 fois active -> exclue
-        R("Paris", "10–12 déc. 2026", 400),              # départ dans moins de 5 jours -> exclue
-        R("Paris", "1–8 févr. 2027", 690),               # gardée (moins chère des deux lignes Paris)
+        R("Lisbonne", "1–8 févr. 2027", 580),            # route active, only 3 % cheaper -> skipped
+        R("Athènes", "1–8 févr. 2027", 700),             # destination already active twice -> skipped
+        R("Paris", "10–12 déc. 2026", 400),              # departure in less than 5 days -> skipped
+        R("Paris", "1–8 févr. 2027", 690),               # kept (cheaper of the two Paris rows)
         R("Paris", "3–9 févr. 2027", 710),
-        R("Cancún", "1–8 févr. 2027", 420, "3 escales"),  # 3 escales -> exclue
-        R("Cancún", "2–9 févr. 2027", 430, "1 escale", "31 h"),   # plus de 30 h -> exclue
+        R("Cancún", "1–8 févr. 2027", 420, "3 escales"),  # 3 stops -> skipped
+        R("Cancún", "2–9 févr. 2027", 430, "1 escale", "31 h"),   # more than 30 h -> skipped
         R("Tokyo", "1–8 févr. 2027", 1200),
-        R("Dakar", "1–8 févr. 2027", 1500),              # au-dessus du repère : en dernier
+        R("Dakar", "1–8 févr. 2027", 1500),              # above the benchmark: last
     ]
     sig = Signal("YULdeals", "YUL", "Cancún", 399, pairs=[("2027-03-02", "2027-03-09"), ("2027-03-16", "2027-03-23")])
     out = select.flight_new(rows, geo, [sig], {"Cancún": geo["Cancún"]}, deals, TODAY)
@@ -69,7 +69,7 @@ def test_flight_new_rules():
     assert ("YUL", "CDG", "2027-02-01", "Explorer") in got and ("YUL", "CDG", "2027-02-03", "Explorer") not in got
     assert not any(d in ("LIS", "ATH") for _, d, _, _ in got)
     assert got[-1][1] == "DSS"
-    # une route active devient admissible si le prix est au moins 10 % plus bas
+    # an active route becomes allowed again if the price is at least 10 % lower
     out2 = select.flight_new([R("Lisbonne", "1–8 févr. 2027", 540)], geo, [], {}, deals, TODAY)
     assert [c.dest for c in out2] == ["LIS"]
 
@@ -92,7 +92,7 @@ def test_flight_new_spreads_regions():
 def test_apply_flights_create_update_expire_and_caps():
     deals = {"YUL-LIS-2027-02-01": deal("YUL", "LIS", "2027-02-01", pct=20),
              "YUL-MAD-2027-02-01": deal("YUL", "MAD", "2027-02-01", pct=20),
-             "YUL-BCN-2026-12-10": deal("YUL", "BCN", "2026-12-10"),                       # départ < 3 jours
+             "YUL-BCN-2026-12-10": deal("YUL", "BCN", "2026-12-10"),                       # departure < 3 days
              "YUL-OPO-2027-02-01": deal("YUL", "OPO", "2027-02-01", seen=NOW - timedelta(days=5))}
     ok = parse_flight_check(fixture("flight_check_btv_aus.txt"))
     no = parse_flight_check(fixture("flight_check_btv_aus.txt").replace("actuellement bas", "habituel"))
@@ -133,13 +133,13 @@ def test_hotel_selection_rules():
                                                "status": "active", "pct": 30}}
     out = select.hotel_new([(p, scan)], hotels, TODAY)
     names = [c.name for c in out]
-    # 4 au plus par ville, les plus gros rabais ; exclus : Banff Inn (déjà active), Golden Ridge (20 avis),
-    # The Canmore Hotel Hostel (auberge)
+    # at most 4 per city, biggest discounts; skipped: Banff Inn (already active), Golden Ridge (20 reviews),
+    # The Canmore Hotel Hostel (hostel)
     assert names == ["Banff Woods Lodge", "A Banff Boutique Inn", "The Drake Inn", "Douglas Fir Resort & Chalets"]
     p2 = CityPlan(0, "Montréal", "Montréal", date(2027, 1, 1), date(2027, 1, 3))
     scan2 = parse_hotel_scan(fixture("hotel_scan_banff.txt").replace("Banff Woods Lodge;216;70", "Hôtel Mtl;99;21"))
     out2 = select.hotel_new([(p, scan), (p2, scan2)], {}, TODAY, limit=2)
-    assert {c.city for c in out2} == {"Banff", "Montréal"}       # d'abord un hôtel par ville
+    assert {c.city for c in out2} == {"Banff", "Montréal"}       # first one hotel per city
 
 
 def test_apply_hotels():
@@ -152,7 +152,7 @@ def test_apply_hotels():
     assert ch.created == ["H-Banff-A-Banff-Boutique-Inn-2027-01-08"]
     assert h["province"] == "Alberta" and h["provinceCode"] == "AB" and h["stars"] == 3 and h["note"] == ""
     assert (h["price"], h["usual"], h["saving"], h["pct"], h["nights"]) == (117, 229, 112, 49, 2)
-    # recheck non confirmé -> expirée
+    # second check not confirmed -> expired
     a = HotelCandidate("A Banff Boutique Inn", "Banff", "2027-01-08", "2027-01-10", "u", kind="A",
                        doc_id="H-Banff-A-Banff-Boutique-Inn-2027-01-08")
     bad = parse_hotel_check(fixture("hotel_check_banff.txt").replace("sont actuellement bas", "sont actuellement élevés"))

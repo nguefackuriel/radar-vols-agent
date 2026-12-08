@@ -1,7 +1,8 @@
-"""Étape 6 et message final : courriels d'alerte (texte brut) et résumé de l'exécution.
+"""Step 6 and final message: alert emails (plain text) and run summary.
 
-Mode ombre : les courriels sont seulement écrits dans le dossier de l'exécution.
-Mode réel : deux courriels séparés (Stella, puis Uriel), jamais d'autre destinataire.
+Shadow mode: emails are only written to the run folder.
+Live mode: two separate emails (Stella, then Uriel), never any other recipient.
+Email and alert text stays in French, like the production agent: the readers are French speakers.
 """
 from __future__ import annotations
 
@@ -83,7 +84,7 @@ def to_check_lines(items: list[dict]) -> str:
 
 def emails(deals, f_ids, hotels, h_ids, now: datetime, to_check: list[dict], expired: tuple[int, int],
            publish_problem: str = "") -> list[tuple[str, str, str]]:
-    """[(destinataire, sujet, corps)] — rien s'il n'y a aucune nouvelle aubaine."""
+    """[(recipient, subject, body)], or nothing when there is no new deal."""
     if not f_ids and not h_ids:
         return []
     head = "Voici les nouvelles aubaines repérées par le Radar."
@@ -105,16 +106,16 @@ def emails(deals, f_ids, hotels, h_ids, now: datetime, to_check: list[dict], exp
 
 
 def send(settings, mails: list[tuple[str, str, str]]) -> list[str]:
-    """Envoie chaque courriel séparément (un seul destinataire, ni copie ni pièce jointe)."""
+    """Send each email on its own (one recipient, no copy, no attachment)."""
     allowed = {C.EMAIL_STELLA, C.EMAIL_URIEL}
     problems = []
     if not mails:
         return problems
     if not settings.smtp_user or not settings.smtp_password:
-        return ["courriels non envoyés : SMTP_USER / SMTP_PASSWORD absents"]
+        return ["emails not sent: SMTP_USER / SMTP_PASSWORD missing"]
     for to, subj, body in mails:
         if to not in allowed:
-            problems.append(f"destinataire refusé : {to}")
+            problems.append(f"recipient refused: {to}")
             continue
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = settings.smtp_user, to, subj
@@ -140,7 +141,7 @@ def final_alert(deals, f_ids, hotels, h_ids, now, to_check, expired, routes, hot
     if f_ids or h_ids:
         n = len(f_ids) + len(h_ids)
         lines.append(f"{n} nouvelle{'s' if n > 1 else ''} aubaine{'s' if n > 1 else ''} : {len(f_ids)} vol(s) au départ "
-                     f"de Montréal, {len(h_ids)} hôtel(s) au Canada — en ligne : {active_f} vols et {active_h} hôtels")
+                     f"de Montréal, {len(h_ids)} hôtel(s) au Canada, en ligne : {active_f} vols et {active_h} hôtels")
         lines += _sections(deals, f_ids, hotels, h_ids, with_source=True)
         if to_check:
             lines.append("À VÉRIFIER\n" + to_check_lines(to_check))

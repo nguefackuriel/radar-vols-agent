@@ -1,7 +1,7 @@
-"""Paramètres de l'agent : mêmes sources et mêmes règles que l'agent Radar Vols en production.
+"""Agent settings: same sources and same rules as the Radar Vols agent in production.
 
-Tout ce qui influence les résultats est ici, en un seul endroit, pour pouvoir le
-comparer ligne à ligne avec les consignes de l'agent d'origine.
+Everything that changes the results lives here, in one place, so it can be checked
+line by line against the instructions of the original agent.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def _env(name: str, default: str = "") -> str:
 
 
 # ---------------------------------------------------------------- Vols
-# Pages Google Flights Explorer balayées (étape 1).
+# Google Flights Explorer pages to scan (step 1).
 EXPLORE_PAGES: dict[str, list[str]] = {
     "YUL": ["anywhere", "Europe", "Africa", "Asia", "Caribbean", "South%20America",
             "Mexico", "Central%20America", "Canada", "Oceania"],
@@ -26,13 +26,14 @@ EXPLORE_PAGES: dict[str, list[str]] = {
 }
 EXPLORE_URL = "https://www.google.com/travel/explore?q=Flights%20from%20{origin}%20to%20{region}&curr=CAD&hl=fr&gl=CA"
 
-# Ce que le titre de la page doit contenir pour chaque région demandée (« Montréal vers Europe | Explorer »).
+# What the page title must contain for each region ("Montréal vers Europe | Explorer").
 EXPLORE_TITLE: dict[str, str | None] = {
     "anywhere": None, "Europe": "Europe", "Africa": "Afrique", "Asia": "Asie",
     "Caribbean": "Caraïbes", "South%20America": "Amérique du Sud", "Mexico": "Mexique",
     "Central%20America": "Amérique centrale", "Canada": "Canada", "Oceania": "Océanie",
 }
 
+# French text below is data: it matches Google pages (hl=fr) and the public page.
 ORIGIN_CITY = {"YUL": "Montréal", "YQB": "Québec", "YOW": "Ottawa", "BTV": "Burlington", "PBG": "Plattsburgh"}
 ORIGIN_NOTE = {"BTV": "Départ de Burlington, Vermont.", "PBG": "Départ de Plattsburgh, New York."}
 LOW_COST_BAGS = ("Flair", "Arajet", "Allegiant", "Breeze", "Spirit", "Frontier")
@@ -41,7 +42,7 @@ BAGS_NOTE = "Bagages en supplément."
 REGIONS = ("Europe", "Afrique", "Asie", "Caraïbes", "Mexique", "Amérique centrale",
            "Amérique du Sud", "États-Unis", "Canada", "Océanie")
 
-# Repères de prix aller-retour en $ CA (étape 2, liste B).
+# Round-trip price benchmarks in CAD (step 2, list B). Region names match the public page.
 THRESHOLDS = {
     "Canada": 300, "États-Unis": 300, "Mexique": 450, "Caraïbes": 450,
     "Amérique centrale": 550, "Europe": 700, "Amérique du Sud": 800,
@@ -50,22 +51,22 @@ THRESHOLDS = {
 
 FLIGHT_RECHECK_MAX = 20         # liste A
 FLIGHT_NEW_MAX = 30             # liste B
-FLIGHT_RECHECK_SOON_DAYS = 10   # départ dans moins de 10 jours -> revérifier
-STALE_HOURS = 40                # lastSeenAt de plus de 40 h -> revérifier
-FLIGHT_MIN_LEAD_DAYS = 5        # liste B : pas de départ dans moins de 5 jours
-FLIGHT_MAX_MINUTES = 30 * 60    # itinéraires de plus de 30 h exclus
-FLIGHT_MAX_STOPS = 2            # 3 escales et plus exclus
-ROUTE_BETTER_BY = 0.10          # route déjà active : seulement si >= 10 % moins cher
+FLIGHT_RECHECK_SOON_DAYS = 10   # departure in less than 10 days -> check again
+STALE_HOURS = 40                # lastSeenAt older than 40 h -> check again
+FLIGHT_MIN_LEAD_DAYS = 5        # list B: no departure in less than 5 days
+FLIGHT_MAX_MINUTES = 30 * 60    # trips longer than 30 h are skipped
+FLIGHT_MAX_STOPS = 2            # 3 stops or more are skipped
+ROUTE_BETTER_BY = 0.10          # route already active: only if at least 10 % cheaper
 MIN_PER_REGION = 2
-FLIGHT_MIN_PCT = 15             # seuil de publication
+FLIGHT_MIN_PCT = 15             # publish threshold
 FLIGHT_EXPIRE_LEAD_DAYS = 3
 FLIGHT_EXPIRE_UNSEEN_DAYS = 4
 MAX_ACTIVE_PER_ROUTE = 1
 MAX_ACTIVE_PER_DEST = 2
 MAX_ACTIVE_FLIGHTS = 60
-SIGNAL_TOLERANCE = 0.10         # prix GF <= prix annoncé + 10 % sans tendance -> « À vérifier »
+SIGNAL_TOLERANCE = 0.10         # GF price <= posted price + 10 % but no trend -> "to check"
 
-# Sites d'aubaines (étape 1B) : pistes à vérifier, jamais des prix publiés tels quels.
+# Deal sites (step 1B): leads to check, never prices to publish as is.
 SIGNAL_SITES = [
     {"source": "YULdeals", "origin": "YUL", "url": "https://www.yuldeals.com/"},
     {"source": "YOWdeals", "origin": "YOW", "url": "https://www.yowdeals.com/"},
@@ -74,8 +75,8 @@ SIGNAL_SITES = [
 SIGNAL_DOMAINS = ("yuldeals.com", "yowdeals.com", "flytrippers.com")
 SIGNAL_MAX_AGE_DAYS = 4
 
-# ---------------------------------------------------------------- Hôtels
-# (requête Google, ville affichée sur la page) — dans cet ordre, numérotées de 0 à 24.
+# ---------------------------------------------------------------- Hotels
+# (Google query, city shown on the page), in this order, numbered 0 to 24.
 HOTEL_CITIES: list[tuple[str, str]] = [
     ("Montréal", "Montréal"), ("Québec", "Québec"), ("Toronto", "Toronto"),
     ("Vancouver", "Vancouver"), ("Ottawa", "Ottawa"), ("Calgary", "Calgary"),
@@ -88,7 +89,7 @@ HOTEL_CITIES: list[tuple[str, str]] = [
     ("Saguenay", "Saguenay"), ("Kingston Ontario", "Kingston"), ("Tofino", "Tofino"),
 ]
 HOTEL_URL = "https://www.google.com/travel/search?q={q}&curr=CAD&hl=fr&gl=CA"
-HOTEL_WINDOW = (12, 45)         # vendredis entre aujourd'hui + 12 et + 45 jours
+HOTEL_WINDOW = (12, 45)         # Fridays between today + 12 and today + 45 days
 HOTEL_FRIDAYS = 5
 HOTEL_RECHECK_MAX = 30
 HOTEL_NEW_MAX = 60
@@ -111,7 +112,7 @@ PROVINCES = {
 # ---------------------------------------------------------------- Publication
 SITE_URL = "https://nguefackuriel.github.io/radar-vols-montreal/"
 SITE_REPO = "nguefackuriel/radar-vols-montreal"
-# data.json publié par l'agent en production (référence du mode ombre).
+# data.json published by the agent in production (reference for shadow mode).
 REFERENCE_DATA_URL = "https://raw.githubusercontent.com/nguefackuriel/radar-vols-montreal/main/data.json"
 KEEP_EXPIRED_DAYS = 21
 EMAIL_STELLA = "stellakarl2001@gmail.com"
@@ -120,7 +121,7 @@ EMAIL_URIEL = "nguefackuriel@gmail.com"
 
 @dataclass
 class Settings:
-    """Réglages d'exécution (variables d'environnement, voir .env.example)."""
+    """Run settings (environment variables, see .env.example)."""
 
     mode: str = field(default_factory=lambda: _env("RADAR_MODE", "shadow"))  # shadow | live
     data_dir: Path = field(default_factory=lambda: Path(_env("RADAR_DATA_DIR", "./data")))

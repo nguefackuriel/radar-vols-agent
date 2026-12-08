@@ -1,5 +1,5 @@
 [Unit]
-Description=Radar Vols : exécution quotidienne de l'agent open source
+Description=Radar Vols: daily run of the open source agent
 Wants=network-online.target
 After=network-online.target docker.service
 

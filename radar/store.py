@@ -1,5 +1,5 @@
-"""Base locale SQLite : mêmes collections que la base de l'agent d'origine
-(deals, hotels, meta/status), plus un cache géographique et le journal des appels au modèle."""
+"""Local SQLite database: same collections as the original agent
+(deals, hotels, meta/status), plus a place cache and a log of model calls."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS docs (
   PRIMARY KEY (collection, id)
 );
 CREATE TABLE IF NOT EXISTS geo (
-  key TEXT PRIMARY KEY,           -- nom de ville normalisé
+  key TEXT PRIMARY KEY,           -- normalized city name
   name TEXT, iata TEXT, country TEXT, region TEXT, source TEXT, updated REAL
 );
 CREATE TABLE IF NOT EXISTS llm_calls (
@@ -59,7 +59,7 @@ class Store:
     def commit(self) -> None:
         self.db.commit()
 
-    # ------------------------------------------------------------ géographie
+    # ------------------------------------------------------------ places
     def geo_get(self, key: str) -> dict | None:
         r = self.db.execute("SELECT name, iata, country, region, source FROM geo WHERE key=?", (key,)).fetchone()
         return dict(zip(("name", "iata", "country", "region", "source"), r)) if r else None
@@ -72,7 +72,7 @@ class Store:
             (key, name, iata, country, region, source, time.time()))
         self.db.commit()
 
-    # ------------------------------------------------------------ journal du modèle
+    # ------------------------------------------------------------ model call log
     def log_llm(self, purpose: str, model: str, ok: bool, latency_ms: int,
                 prompt_tokens: int = 0, completion_tokens: int = 0, note: str = "") -> None:
         self.db.execute("INSERT INTO llm_calls VALUES(?,?,?,?,?,?,?,?)",

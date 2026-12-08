@@ -1,7 +1,7 @@
-"""Client du modèle et agent à outils, contre un faux serveur compatible OpenAI (comme vLLM).
+"""Model client and tool-calling agent, against a fake OpenAI-compatible server (like vLLM).
 
-Vérifie le format exact des requêtes (mode sans réflexion, JSON contraint, outils), la boucle
-d'appels d'outils, l'auto-correction après un refus du validateur et la compaction du contexte."""
+Checks the exact request format (no thinking, constrained JSON, tools), the tool loop,
+self-correction after the validator refuses a lead, and context compaction."""
 import json
 from datetime import date
 
@@ -54,13 +54,13 @@ def test_json_mode_request_format_and_logging():
 
 
 HOME = """<html><body><nav>menu</nav><main>
-<article><a href="/2026/12/montreal-lisbon-459/">Montreal to Lisbon, Portugal – $459 roundtrip (nonstop)</a>
+<article><a href="/2026/12/montreal-lisbon-459/">Montreal to Lisbon, Portugal: $459 roundtrip (nonstop)</a>
 <time>December 7, 2026</time></article>
-<article><a href="/2026/11/montreal-tokyo-old/">Montreal to Tokyo, Japan – $699 roundtrip</a>
+<article><a href="/2026/11/montreal-tokyo-old/">Montreal to Tokyo, Japan: $699 roundtrip</a>
 <time>November 20, 2026</time></article></main></body></html>"""
-ARTICLE = """<html><body><h1>Montreal to Lisbon, Portugal – $459 roundtrip (nonstop)</h1>
+ARTICLE = """<html><body><h1>Montreal to Lisbon, Portugal: $459 roundtrip (nonstop)</h1>
 <p>Posted December 7, 2026. Air Transat has nonstop flights from Montreal to Lisbon for $459 CAD roundtrip,
-including taxes. Availability: February 2027.</p>""" + "<p>Détails du voyage et conseils.</p>" * 60 + "</body></html>"
+including taxes. Availability: February 2027.</p>""" + "<p>Travel details and tips.</p>" * 60 + "</body></html>"
 
 
 def site_client():
@@ -94,28 +94,28 @@ def test_signal_agent_loop_with_self_correction_and_compaction():
     s = sigs[0]
     assert (s.origin, s.destination, s.price, s.airline) == ("YUL", "Lisbonne", 459, "Air Transat")
     assert s.pairs == [("2027-02-09", "2027-02-16"), ("2027-02-23", "2027-03-02")]
-    # requêtes : outils déclarés, mode sans réflexion
+    # requests: tools declared, thinking turned off
     assert {t["function"]["name"] for t in fake.requests[0]["tools"]} == {"fetch_page", "record_signal", "finish"}
     assert fake.requests[0]["chat_template_kwargs"] == {"enable_thinking": False}
-    # le refus du validateur (prix inventé) est renvoyé au modèle
+    # the validator refusal (made-up price) goes back to the model
     refusal = [m for m in fake.requests[3]["messages"] if m["role"] == "tool"][-1]["content"]
-    assert "399" in refusal and "n'apparaît dans aucune page" in refusal
-    # compaction : la page d'accueil n'est plus dans le contexte une fois l'article lu
+    assert "399" in refusal and "is not in any page read" in refusal
+    # compaction: the home page is out of the context once the article is read
     tool_msgs = [m["content"] for m in fake.requests[2]["messages"] if m["role"] == "tool"]
-    assert tool_msgs[0].startswith("[page déjà lue") and "Air Transat" in tool_msgs[1]
-    # domaine non autorisé refusé
+    assert tool_msgs[0].startswith("[page already read") and "Air Transat" in tool_msgs[1]
+    # domain not allowed
     last = [m for m in fake.requests[5]["messages"] if m["role"] == "tool"][-1]["content"]
-    assert "domaine non autorisé" in last
+    assert "domain not allowed" in last
 
 
 def test_ollama_backend_request_format():
-    """Ollama (GPU Turing) : réflexion coupée par reasoning_effort, pas de tool_choice."""
+    """Ollama (Turing GPU): thinking turned off with reasoning_effort, no tool_choice."""
     store = Store(":memory:")
     llm, fake = make_llm([{"content": json.dumps({"items": [{"name": "Reykjavík", "iata": "KEF"}]})},
                           {"tool": "answer", "args": {"value": 3}}], store, backend="ollama")
     assert Geo(store, llm).resolve(["Reykjavík"])["Reykjavík"]["iata"] == "KEF"
     assert fake.requests[0]["reasoning_effort"] == "none" and "chat_template_kwargs" not in fake.requests[0]
-    tools = {"answer": ({"description": "réponse", "parameters": {"type": "object", "properties": {
+    tools = {"answer": ({"description": "answer", "parameters": {"type": "object", "properties": {
         "value": {"type": "integer"}}}}, lambda value: value)}
     assert llm.run_tools([{"role": "user", "content": "1+2"}], tools, "t", "answer") == 3
     assert "tool_choice" not in fake.requests[1] and fake.requests[1]["reasoning_effort"] == "none"

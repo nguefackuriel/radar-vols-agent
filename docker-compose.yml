@@ -1,6 +1,6 @@
-# Radar Vols — agent open source
-#   vllm  : sert Qwen3.8-27B (FP8) sur le GPU, API compatible OpenAI sur 127.0.0.1:8000
-#   agent : LangGraph + Playwright ; lance « radar run | compare | doctor »
+# Radar Vols, open source agent
+#   vllm:  serves Qwen3.8-27B (FP8) on the GPU, OpenAI-compatible API on 127.0.0.1:8000
+#   agent: LangGraph + Playwright; runs "radar run | compare | doctor"
 name: radar-vols
 
 services:

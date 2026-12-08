@@ -1,10 +1,10 @@
-"""Ville affichée par Google (« Archipel de Santorin ») -> aéroport IATA, pays et région.
+"""City shown by Google ("Archipel de Santorin") -> IATA airport, country and region.
 
-1. cache SQLite (alimenté par les données publiées de l'agent d'origine) ;
-2. sinon, le modèle local propose un code IATA (sortie JSON contrainte) ;
-3. le code est validé par la base OurAirports (airportsdata) ; s'il est invalide,
-   le modèle reçoit l'erreur et corrige une fois. Pays et région sont ensuite déduits
-   du code, jamais inventés.
+1. SQLite cache (filled from the data published by the original agent);
+2. otherwise the local model suggests an IATA code (constrained JSON output);
+3. the code is checked against OurAirports (airportsdata); if it is wrong,
+   the model gets the error and fixes it once. Country and region then come
+   from the code, never from the model.
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ NORTH_AFRICA = {"MA", "DZ", "TN", "EG", "LY", "EH"}
 
 
 def region_for(country_code: str) -> str:
-    return REGION_OF.get(country_code, "Asie")   # le reste : Asie (dont Turquie, Géorgie, Moyen-Orient)
+    return REGION_OF.get(country_code, "Asie")   # the rest: Asia (incl. Turkey, Georgia, Middle East)
 
 
 def threshold_region(region: str, country_code: str) -> str:
@@ -54,7 +54,7 @@ def airport(iata: str) -> dict | None:
     return _AIRPORTS.get((iata or "").upper())
 
 
-# Territoires que la base d'aéroports range sous « US » : on les reconnaît par leur fuseau horaire.
+# Territories that the airport database files under "US": found by their time zone.
 TZ_COUNTRY = {"America/Puerto_Rico": "PR", "America/St_Thomas": "VI", "Pacific/Guam": "GU",
               "Pacific/Saipan": "MP", "Pacific/Pago_Pago": "AS"}
 
@@ -78,10 +78,10 @@ class _Answer(BaseModel):
 
 
 SYSTEM = (
-    "Tu es un expert des aéroports. Pour chaque destination affichée par Google Flights (en français), "
-    "donne le code IATA à 3 lettres de l'AÉROPORT principal que Google Flights utilise pour cette ville "
-    "(un vrai aéroport, pas un code de zone comme PAR, LON ou NYC ; pour une île ou un archipel, son aéroport "
-    "principal). Réponds uniquement en JSON."
+    "You are an airport expert. For each destination shown by Google Flights (in French), "
+    "give the 3-letter IATA code of the main AIRPORT that Google Flights uses for that city "
+    "(a real airport, not a city code such as PAR, LON or NYC; for an island or archipelago, its main "
+    "airport). Answer in JSON only."
 )
 
 
@@ -90,7 +90,7 @@ class Geo:
         self.store, self.llm = store, llm
 
     def seed(self, deals: list[dict]) -> int:
-        """Apprend les correspondances ville -> aéroport déjà publiées (même choix que l'agent d'origine)."""
+        """Learn the city -> airport pairs already published (same choice as the original agent)."""
         n = 0
         for d in deals:
             city, iata = d.get("destCity"), d.get("dest")
@@ -109,7 +109,7 @@ class Geo:
         return {**info, "name": city, "iata": g["iata"], "country": g["country"], "region": g["region"]}
 
     def resolve(self, cities: list[str], hints: dict[str, str] | None = None, batch: int = 40) -> dict[str, dict]:
-        """Renvoie {ville: {iata, country, region, cc}} pour les villes connues ou résolues."""
+        """Return {city: {iata, country, region, cc}} for known or resolved cities."""
         out, todo = {}, []
         for c in dict.fromkeys(cities):
             hit = self.lookup(c)
@@ -118,7 +118,7 @@ class Geo:
             else:
                 todo.append(c)
         if todo and self.llm is None:
-            log.warning("géo : %d villes sans modèle disponible, ignorées", len(todo))
+            log.warning("geo: %d cities skipped, no model available", len(todo))
             return out
         for i in range(0, len(todo), batch):
             out.update(self._ask(todo[i:i + batch], hints or {}))
@@ -126,7 +126,7 @@ class Geo:
 
     def _ask(self, cities: list[str], hints: dict[str, str]) -> dict[str, dict]:
         lines = "\n".join(f"- {c}" + (f" (page {hints[c]})" if hints.get(c) else "") for c in cities)
-        user = f"Destinations au départ de Montréal :\n{lines}\n\nRéponds avec {{\"items\": [{{\"name\": ..., \"iata\": ...}}]}} en gardant les noms tels quels."
+        user = f"Destinations from Montreal:\n{lines}\n\nAnswer with {{\"items\": [{{\"name\": ..., \"iata\": ...}}]}} and keep the names as given."
         got: dict[str, dict] = {}
         msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
         for attempt in range(2):
@@ -140,15 +140,15 @@ class Geo:
                 if name is None:
                     continue
                 if info is None:
-                    bad.append(f"{it.name} -> {it.iata} n'est pas un aéroport connu")
+                    bad.append(f"{it.name} -> {it.iata} is not a known airport")
                     continue
                 got[name] = {**info, "name": name}
                 self.store.geo_put(norm(name), name, info["iata"], info["country"], info["region"], "llm")
             missing = [c for c in cities if c not in got]
             if not missing and not bad:
                 break
-            # boucle d'auto-correction : on renvoie les erreurs au modèle une fois
+            # self-correction loop: the errors go back to the model once
             msgs += [{"role": "assistant", "content": ans.model_dump_json()},
-                     {"role": "user", "content": "Corrige seulement ces destinations :\n" +
-                      "\n".join(bad + [f"- {c} (manquante)" for c in missing])}]
+                     {"role": "user", "content": "Fix only these destinations:\n" +
+                      "\n".join(bad + [f"- {c} (missing)" for c in missing])}]
         return got

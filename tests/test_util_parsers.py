@@ -9,7 +9,7 @@ from radar.util import (dates_match, flights_url, fr_range, fr_weekend, fridays,
 
 
 def test_flights_url_is_identical_to_production():
-    # lien publié par l'agent en production pour BTV -> AUS
+    # link published by the production agent for BTV -> AUS
     assert flights_url("BTV", "AUS", "2027-04-24", "2027-05-01") == (
         "https://www.google.com/travel/flights/search?tfs=GhoSCjIwMjctMDQtMjRqBRIDQlRWcgUSA0FVUxoaEgoyMDI3LTA1LTAxag"
         "USA0FVU3IFEgNCVFZCAQFIAZgBAQ&curr=CAD&hl=fr&gl=CA")
@@ -55,7 +55,7 @@ def test_parse_explore_fixture():
     r = p.rows[2]
     assert (r.city, r.dates, r.stops, r.duration, r.price) == ("Athènes", "18–25 janv. 2027", "1 escale",
                                                                "17 h 10 min", 1115)
-    # ancienne mise en page (prix avant les escales) : même format de sortie
+    # old layout (price before stops): same output format
     old = parse_explore("Montréal vers Toutes destinations | Explorer | 1 destinations\n"
                         "Miami;30 nov. – 8 déc.;1 escale;3 h 51 min;346")
     assert old.rows[0].price == 346
@@ -103,7 +103,7 @@ def test_production_numbers_follow_rules(reference):
 
 
 def test_hotel_plan_matches_production_history(reference):
-    """Chaque hôtel trouvé par l'agent en production l'a été à la date prévue par plan()."""
+    """Every hotel found by the production agent was found on the date given by plan()."""
     import collections
     by = collections.defaultdict(set)
     for h in reference["hotels"]:

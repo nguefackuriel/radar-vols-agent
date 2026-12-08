@@ -1,4 +1,4 @@
-"""Choix des candidats à vérifier (étapes 2 et H4) : règles déterministes, identiques à l'agent d'origine."""
+"""Pick the candidates to check (steps 2 and H4): fixed rules, same as the original agent."""
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -20,7 +20,7 @@ def _stale(doc: dict, now: datetime, hours: int) -> bool:
 # ================================================================ VOLS
 
 def flight_rechecks(deals: dict[str, dict], now: datetime, today: date) -> list[FlightCandidate]:
-    """Liste A : départ dans moins de 10 jours, puis lastSeenAt de plus de 40 h (les plus anciens d'abord)."""
+    """List A: departure in less than 10 days, then lastSeenAt older than 40 h (oldest first)."""
     active = [(i, d) for i, d in deals.items() if d.get("status") == "active"]
     soon_lim = (today + timedelta(days=C.FLIGHT_RECHECK_SOON_DAYS)).isoformat()
     soon = sorted([x for x in active if x[1]["depart"] < soon_lim], key=lambda x: (x[1]["depart"], x[0]))
@@ -51,32 +51,32 @@ def _route_state(deals: dict[str, dict]):
 
 def excluded(origin: str, dest: str, price: int | None, depart: str, stops: str, duration: str,
              route_price: dict, dest_count: Counter, today: date) -> str:
-    """Raison d'exclusion de la liste B (chaîne vide si le candidat est admissible)."""
+    """Why a list B candidate is skipped (empty string if it is allowed)."""
     if depart < (today + timedelta(days=C.FLIGHT_MIN_LEAD_DAYS)).isoformat():
-        return "départ dans moins de 5 jours"
+        return "departure in less than 5 days"
     k = (origin, dest)
     if k in route_price and not (price is not None and price <= route_price[k] * (1 - C.ROUTE_BETTER_BY)):
-        return "route déjà active"
+        return "route already active"
     if dest_count[dest] >= C.MAX_ACTIVE_PER_DEST:
-        return "destination déjà 2 fois active"
+        return "destination already active twice"
     n = stops_count(stops)
     if n is not None and n > C.FLIGHT_MAX_STOPS:
-        return "3 escales ou plus"
+        return "3 stops or more"
     m = duration_minutes(duration)
     if m is not None and m > C.FLIGHT_MAX_MINUTES:
-        return "plus de 30 heures"
+        return "more than 30 hours"
     return ""
 
 
 def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, signal_geo: dict[str, dict],
                deals: dict[str, dict], today: date, limit: int = C.FLIGHT_NEW_MAX) -> list[FlightCandidate]:
-    """Liste B : tous les signaux, puis les prix Explorer les plus bas (sous les repères d'abord),
-    répartis entre les régions (au moins 2 par région quand il y en a)."""
+    """List B: all leads, then the lowest Explorer prices (below the benchmarks first),
+    spread across regions (at least 2 per region when there are some)."""
     route_price, dest_count = _route_state(deals)
     taken: set[tuple[str, str]] = set()
     out: list[FlightCandidate] = []
 
-    # 1. signaux des sites d'aubaines, sans condition de prix
+    # 1. leads from the deal sites, no price condition
     for s in signals:
         g = signal_geo.get(s.destination)
         if not g or len(out) >= limit:
@@ -91,7 +91,7 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
             depart=dep, ret=ret, url=flights_url(s.origin, g["iata"], dep, ret), source=s.source,
             seen_price=s.price, alt_dates=list(s.pairs[1:]), threshold_region=threshold_region(g["region"], g.get("cc", ""))))
 
-    # 2. Explorer : une seule ligne par route (la moins chère), règles d'exclusion
+    # 2. Explorer: one row per route (the cheapest), skip rules
     best: dict[tuple[str, str], tuple[ExploreRow, dict, tuple[str, str]]] = {}
     for r in rows:
         g = geo.get(r.city)
@@ -128,7 +128,7 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
         out.append(c)
         return True
 
-    # 2a. au moins 2 par région (sous les repères), régions dans l'ordre de leur meilleure aubaine
+    # 2a. at least 2 per region (below the benchmarks), regions ordered by their best deal
     by_region: dict[str, list[FlightCandidate]] = defaultdict(list)
     for c in under:
         by_region[c.threshold_region].append(c)
@@ -138,13 +138,13 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
             if n >= C.MIN_PER_REGION:
                 break
             n += add(c)
-    # 2b. puis les meilleurs rapports prix / repère, sous les repères d'abord
+    # 2b. then the best price / benchmark ratios, below the benchmarks first
     for c in under + over:
         add(c)
     return out
 
 
-# ================================================================ HÔTELS
+# ================================================================ HOTELS
 
 def hotel_rechecks(hotels: dict[str, dict], now: datetime, today: date) -> list[HotelCandidate]:
     active = [(i, h) for i, h in hotels.items() if h.get("status") == "active"]
@@ -161,7 +161,7 @@ def hotel_rechecks(hotels: dict[str, dict], now: datetime, today: date) -> list[
 
 def hotel_new(scans: list[tuple], hotels: dict[str, dict], today: date,
               limit: int = C.HOTEL_NEW_MAX) -> list[HotelCandidate]:
-    """Liste B : au plus 4 par ville (plus gros rabais), d'abord un par ville, puis les plus gros rabais."""
+    """List B: at most 4 per city (biggest discounts), first one per city, then the biggest discounts."""
     active_names = {norm(h["name"]) for h in hotels.values() if h.get("status") == "active"}
     min_checkin = (today + timedelta(days=C.HOTEL_MIN_LEAD_DAYS)).isoformat()
     per_city: dict[str, list[HotelCandidate]] = {}

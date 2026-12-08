@@ -1,8 +1,8 @@
-"""Publication par git (jeton GitHub à portée limitée, jamais affiché ni écrit sur disque).
+"""Publish with git (GitHub token with narrow scope, never printed or written to disk).
 
-- mode réel : remplace data.json dans le dépôt de la page publique ;
-- rapports du mode ombre : ajoute reports/ dans le dépôt de l'agent.
-Les commits sont signés au nom d'Uriel et ne mentionnent aucun outil.
+- live mode: replace data.json in the public page repository;
+- shadow mode reports: add reports/ to the agent repository.
+Commits are made in Uriel's name and never mention any tool.
 """
 from __future__ import annotations
 
@@ -29,12 +29,12 @@ def _git(args: list[str], cwd: Path | None, token: str, settings) -> str:
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=180)
     if p.returncode:
         err = (p.stderr or p.stdout).replace(token, "***") if token else (p.stderr or p.stdout)
-        raise GitError(f"git {args[0]} : {err.strip()[-300:]}")
+        raise GitError(f"git {args[0]}: {err.strip()[-300:]}")
     return p.stdout
 
 
 def push_files(settings, repo: str, files: dict[str, bytes | Path], message: str, branch: str = "main") -> bool:
-    """Copie des fichiers dans un clone frais, commit et push. Renvoie False si rien n'a changé."""
+    """Copy files into a fresh clone, commit and push. Return False if nothing changed."""
     tmp = Path(tempfile.mkdtemp(prefix="radar-git-"))
     try:
         url = f"https://github.com/{repo}.git"
@@ -61,13 +61,13 @@ def push_files(settings, repo: str, files: dict[str, bytes | Path], message: str
 
 
 def publish_site(settings, data_json: str, stamp: str) -> tuple[bool, str]:
-    """Met à jour data.json de la page publique. Renvoie (publié, problème)."""
+    """Update data.json of the public page. Return (published, problem)."""
     if not settings.git_token:
-        return False, "GIT_TOKEN absent"
+        return False, "GIT_TOKEN missing"
     try:
         changed = push_files(settings, settings.site_repo, {"data.json": data_json.encode("utf-8")},
-                             f"Met à jour les aubaines ({stamp})")
+                             f"Update deals ({stamp})")
         return changed, ""
     except (GitError, subprocess.TimeoutExpired) as e:
-        log.error("publication : %s", e)
+        log.error("publish: %s", e)
         return False, str(e)[:200]

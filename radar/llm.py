@@ -1,9 +1,9 @@
-"""Client du modèle local (API compatible OpenAI) : sorties JSON contraintes et boucle
-d'appels d'outils. Chaque appel est journalisé (durée, jetons) dans SQLite.
+"""Client for the local model (OpenAI-compatible API): constrained JSON output and a
+tool-calling loop. Every call is logged (time, tokens) in SQLite.
 
-Deux serveurs possibles, mêmes appels :
-- vLLM (GPU Ampere ou plus récent, poids FP8) ;
-- Ollama (tout GPU NVIDIA, dont Turing comme la Quadro RTX 8000, poids GGUF 4 bits).
+Two servers are supported, with the same calls:
+- vLLM (Ampere GPU or newer, FP8 weights);
+- Ollama (any NVIDIA GPU, including Turing such as the Quadro RTX 8000, 4-bit GGUF weights).
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 log = logging.getLogger("radar.llm")
 
-# Qwen3.x en mode sans réflexion ; température 0 pour l'extraction.
+# Qwen3.x with thinking turned off; temperature 0 for extraction.
 NO_THINK = {
     "vllm": {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}, "top_k": 20}},
     "ollama": {"reasoning_effort": "none"},
@@ -37,9 +37,9 @@ class LLM:
         self.wait_s = wait_s
         self._ready: bool | None = None
 
-    # ------------------------------------------------------------ disponibilité
+    # ------------------------------------------------------------ availability
     def ready(self) -> bool:
-        """Attend que le serveur du modèle réponde (il peut démarrer en parallèle du balayage)."""
+        """Wait until the model server answers (it may start while the scan runs)."""
         if self._ready is not None:
             return self._ready
         deadline = time.time() + self.wait_s
@@ -49,14 +49,14 @@ class LLM:
                 if r.status_code == 200 and r.json().get("data"):
                     names = [m["id"] for m in r.json()["data"]]
                     if self.model not in names:
-                        log.warning("modèle %s absent, j'utilise %s", self.model, names[0])
+                        log.warning("model %s not found, using %s", self.model, names[0])
                         self.model = names[0]
                     self._ready = True
                     return True
             except (httpx.HTTPError, ValueError):
                 pass
             if time.time() >= deadline:
-                log.error("le serveur du modèle ne répond pas (%s)", self.base_url)
+                log.error("the model server does not answer (%s)", self.base_url)
                 self._ready = False
                 return False
             time.sleep(10)
@@ -80,8 +80,8 @@ class LLM:
                     model=self.model, messages=messages, temperature=temperature, top_p=0.8,
                     max_tokens=max_tokens, response_format=fmt, **self.opts)
             except BadRequestError:
-                # serveur sans schéma JSON : mode JSON simple, le schéma est rappelé dans la consigne
-                hint = {"role": "system", "content": "Réponds avec un JSON conforme à ce schéma : "
+                # server without JSON schema support: plain JSON mode, schema given in the prompt
+                hint = {"role": "system", "content": "Answer with JSON that follows this schema: "
                                                     + json.dumps(schema.model_json_schema(), ensure_ascii=False)}
                 r = self.client.chat.completions.create(
                     model=self.model, messages=[hint, *messages], temperature=temperature, top_p=0.8,
@@ -92,19 +92,19 @@ class LLM:
             return obj
         except (ValidationError, ValueError) as e:
             self._log(purpose, False, t0, note=f"json invalide: {e}")
-        except Exception as e:  # réseau, délai, serveur
+        except Exception as e:  # network, timeout, server
             self._log(purpose, False, t0, note=f"{type(e).__name__}: {e}")
-            log.warning("appel au modèle échoué (%s) : %s", purpose, e)
+            log.warning("model call failed (%s): %s", purpose, e)
         return None
 
-    # ------------------------------------------------------------ agent à outils
+    # ------------------------------------------------------------ tool-calling agent
     def run_tools(self, messages: list[dict], tools: dict[str, tuple[dict, Callable[..., Any]]],
                   purpose: str, stop_tool: str, max_steps: int = 14, temperature: float = 0.0,
                   compact: str | None = None, keep: int = 1) -> Any:
-        """Boucle ReAct : le modèle appelle des outils jusqu'à appeler `stop_tool`, dont on renvoie le résultat.
+        """ReAct loop: the model calls tools until it calls `stop_tool`, whose result is returned.
 
-        `compact` : nom d'un outil volumineux (lecture de page) dont seuls les `keep` derniers résultats
-        restent en entier dans le contexte ; les plus anciens sont remplacés par une mention courte.
+        `compact`: name of a bulky tool (page reading). Only its last `keep` results stay
+        in full in the context; older ones are replaced by a short note.
         """
         if not self.ready():
             return None
@@ -113,7 +113,7 @@ class LLM:
         big: list[int] = []
         for step in range(max_steps):
             for i in big[:-keep] if keep else big:
-                msgs[i]["content"] = "[page déjà lue : contenu retiré du contexte, les faits utiles sont déjà relevés]"
+                msgs[i]["content"] = "[page already read: content removed from context, useful facts already saved]"
             t0 = time.time()
             try:
                 extra = {"tool_choice": "auto"} if self.backend == "vllm" else {}   # Ollama : choix implicite
@@ -122,9 +122,9 @@ class LLM:
                     max_tokens=4096, **extra, **self.opts)
             except Exception as e:
                 self._log(purpose, False, t0, note=f"{type(e).__name__}: {e}")
-                log.warning("agent %s : appel échoué : %s", purpose, e)
+                log.warning("agent %s: call failed: %s", purpose, e)
                 return None
-            self._log(purpose, True, t0, r.usage, note=f"étape {step}")
+            self._log(purpose, True, t0, r.usage, note=f"step {step}")
             m = r.choices[0].message
             calls = m.tool_calls or []
             turn = {"role": "assistant", "content": m.content or ""}
@@ -134,7 +134,7 @@ class LLM:
                                       for c in calls]
             msgs.append(turn)
             if not calls:
-                msgs.append({"role": "user", "content": f"Continue avec les outils, puis termine par {stop_tool}."})
+                msgs.append({"role": "user", "content": f"Keep using the tools, then finish with {stop_tool}."})
                 continue
             for c in calls:
                 name = c.function.name
@@ -143,7 +143,7 @@ class LLM:
                 except json.JSONDecodeError:
                     args = None
                 if name not in tools or args is None:
-                    result = {"erreur": f"outil ou arguments invalides : {name}"}
+                    result = {"error": f"unknown tool or bad arguments: {name}"}
                 else:
                     try:
                         result = tools[name][1](**args)
@@ -155,7 +155,7 @@ class LLM:
                     big.append(len(msgs))
                 msgs.append({"role": "tool", "tool_call_id": c.id,
                              "content": result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)})
-        log.warning("agent %s : nombre maximal d'étapes atteint", purpose)
+        log.warning("agent %s: step limit reached", purpose)
         return None
 
 

@@ -1,4 +1,4 @@
-"""Étape 4 : mise à jour de la base (création, revérification, expiration, variété, plafonds)."""
+"""Step 4: update the database (create, check again, expire, variety, caps)."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from . import config as C
 from .flights import FlightResult
-from .hotels import HotelResult
+from .hotels import PAGE_NOT_LOADED, HotelResult
 from .util import deal_id, hotel_id, iso, parse_iso, stops_label
 
 
@@ -16,7 +16,7 @@ class Changes:
     created: list[str] = field(default_factory=list)
     updated: list[str] = field(default_factory=list)
     expired: list[str] = field(default_factory=list)
-    to_check: list[dict] = field(default_factory=list)   # « À vérifier » (signaux sans tendance)
+    to_check: list[dict] = field(default_factory=list)   # "to check" (leads with no trend sentence)
 
     def expire(self, docs: dict, i: str) -> None:
         if docs[i].get("status") != "expired":
@@ -56,7 +56,7 @@ def apply_flights(deals: dict[str, dict], results: list[FlightResult], now: date
         ok = nums is not None and nums[3] >= C.FLIGHT_MIN_PCT
         if c.kind == "A":
             if c.doc_id not in deals or r.error:
-                continue                      # incident technique (page non chargée) : on ne conclut rien
+                continue                      # technical problem (page not loaded): no conclusion
             if ok:
                 price, usual, saving, pct = nums
                 deals[c.doc_id].update(price=price, usual=usual, saving=saving, pct=pct, lastSeenAt=ts)
@@ -114,7 +114,7 @@ def sweep_flights(deals: dict[str, dict], now: datetime, today: date, ch: Change
     _keep_best(deals, active(), C.MAX_ACTIVE_FLIGHTS, ch)
 
 
-# ================================================================ HÔTELS
+# ================================================================ HOTELS
 
 def apply_hotels(hotels: dict[str, dict], results: list[HotelResult], now: datetime, today: date) -> Changes:
     ch = Changes()
@@ -122,7 +122,7 @@ def apply_hotels(hotels: dict[str, dict], results: list[HotelResult], now: datet
     for r in results:
         c = r.cand
         if c.kind == "A":
-            if c.doc_id not in hotels or r.reason == "fiche non chargée":
+            if c.doc_id not in hotels or r.reason == PAGE_NOT_LOADED:
                 continue
             if r.confirmed:
                 hotels[c.doc_id].update(price=r.price, usual=r.usual, saving=r.saving, pct=r.pct, lastSeenAt=ts)

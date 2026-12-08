@@ -1,6 +1,6 @@
-# crontab -e   (heures de Montréal ; si le serveur est en UTC, voir deploy/systemd/ ou ajuste les heures)
+# crontab -e   (Montreal time; if your cron ignores CRON_TZ, use deploy/systemd/ or shift the hours)
 CRON_TZ=America/Toronto
-# 8 h 23 : les deux agents tournent en même temps à partir du même état
+# 8:23: both agents run at the same time, from the same state
 23 8 * * * /home/UTILISATEUR/radar-vols-agent/scripts/run-daily.sh shadow
-# 10 h 45 : rapport de comparaison (attend la publication de la production)
+# 10:45: comparison report (waits for the production run to be published)
 45 10 * * * /home/UTILISATEUR/radar-vols-agent/scripts/compare-daily.sh

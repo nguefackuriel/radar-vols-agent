@@ -1,4 +1,4 @@
-"""Hôtels : balayage de Google Hôtels dans 25 villes (H1-H3) et vérification des fiches (H5)."""
+"""Hotels: scan Google Hotels in 25 cities (H1-H3) and check hotel pages (H5)."""
 from __future__ import annotations
 
 import logging
@@ -12,8 +12,11 @@ from .util import dates_match, fridays, hotel_search_url, reviews_count
 log = logging.getLogger("radar.hotels")
 
 
+PAGE_NOT_LOADED = "page not loaded"
+
+
 def rnd(x: float) -> int:
-    """arrondi au plus proche, 0,5 vers le haut (comme Math.round)."""
+    """Round to nearest, 0.5 goes up (like Math.round)."""
     return int(x + 0.5)
 
 
@@ -31,11 +34,11 @@ class CityPlan:
 
 
 def plan(today: date, cities=HOTEL_CITIES) -> list[CityPlan]:
-    """La ville n° i utilise le vendredi F((i + jour du mois) mod 5), séjour vendredi -> dimanche."""
+    """City number i uses Friday F((i + day of month) mod 5), stay Friday -> Sunday."""
     fr = fridays(today, *HOTEL_WINDOW, HOTEL_FRIDAYS)
     out = []
     for j, (q, city) in enumerate(cities):
-        i = HOTEL_CITIES.index((q, city)) if (q, city) in HOTEL_CITIES else j   # numéro dans la liste complète
+        i = HOTEL_CITIES.index((q, city)) if (q, city) in HOTEL_CITIES else j   # number in the full list
         f = fr[(i + today.day) % len(fr)]
         out.append(CityPlan(i, q, city, f, f + timedelta(days=2)))
     return out
@@ -47,16 +50,16 @@ def scan_city(browser, p: CityPlan) -> tuple[HotelScan | None, str]:
         try:
             scan = parse_hotel_scan(browser.run(p.url, "hotel_scan"))
         except Exception as e:
-            log.warning("Hôtels %s : %s", p.city, e)
+            log.warning("Hotels %s: %s", p.city, e)
             scan = None
             continue
         if dates_match(scan.shown_dates, p.checkin.isoformat(), p.checkout.isoformat()) and scan.filter_on:
             return scan, ""
     if scan is None:
-        return None, f"Hôtels {p.city} : page non chargée"
+        return None, f"Hotels {p.city}: page not loaded"
     if not dates_match(scan.shown_dates, p.checkin.isoformat(), p.checkout.isoformat()):
-        return None, f"Hôtels {p.city} : dates affichées incorrectes (« {scan.shown_dates} »), ville ignorée"
-    return scan, f"Hôtels {p.city} : filtre « Offres spéciales » non activé"
+        return None, f"Hotels {p.city}: wrong dates shown ('{scan.shown_dates}'), city skipped"
+    return scan, f"Hotels {p.city}: 'Offres spéciales' filter not turned on"
 
 
 def scan_hotels(browser, plans: list[CityPlan]):
@@ -68,7 +71,7 @@ def scan_hotels(browser, plans: list[CityPlan]):
             problems.append(problem)
         if scan is not None:
             scans.append((p, scan))
-            log.info("Hôtels %s (%s) : offres=%d, retenus=%d", p.city, p.checkin, scan.offers, len(scan.rows))
+            log.info("Hotels %s (%s): offers=%d, kept=%d", p.city, p.checkin, scan.offers, len(scan.rows))
     return scans, problems
 
 
@@ -103,23 +106,23 @@ class HotelResult:
 
 
 def judge(cand: HotelCandidate, hc: HotelCheck) -> HotelResult:
-    """Règles de confirmation H5."""
+    """Confirmation rules (H5)."""
     r = HotelResult(cand, hc)
     if not same_hotel(hc.name, cand.name):
-        r.reason = f"nom différent : {hc.name[:50]}"
+        r.reason = f"other name: {hc.name[:50]}"
         return r
     if not dates_match(hc.shown_dates, cand.checkin, cand.checkout):
-        r.reason = f"dates différentes : {hc.shown_dates}"
+        r.reason = f"other dates: {hc.shown_dates}"
         return r
     if not hc.low:
-        r.reason = f"tendance : {hc.trend or 'absente'}"
+        r.reason = f"trend: {hc.trend or 'missing'}"
         return r
     if not hc.price or not hc.pct or hc.pct < HOTEL_MIN_PCT:
-        r.reason = f"rabais insuffisant ({hc.pct} %)"
+        r.reason = f"discount too small ({hc.pct} %)"
         return r
     rating, reviews = (hc.rating, hc.reviews) if hc.rating is not None else (cand.rating, cand.reviews)
     if rating is None or rating < HOTEL_MIN_RATING or reviews_count(reviews) < HOTEL_MIN_REVIEWS:
-        r.reason = f"note {rating} / {reviews} avis"
+        r.reason = f"rating {rating} / {reviews} reviews"
         return r
     usual = rnd(hc.price / (1 - hc.pct / 100))
     r.confirmed, r.price, r.pct, r.usual, r.saving = True, hc.price, hc.pct, usual, usual - hc.price
@@ -129,7 +132,7 @@ def judge(cand: HotelCandidate, hc: HotelCheck) -> HotelResult:
 
 def verify_hotel(browser, cand: HotelCandidate) -> HotelResult:
     hc = None
-    for attempt in range(2):            # une seconde tentative seulement si la fiche ne s'est pas chargée
+    for attempt in range(2):            # second try only if the page did not load
         try:
             hc = parse_hotel_check(browser.run(cand.url, "hotel_check", settle_ms=2000))
         except Exception as e:
@@ -139,5 +142,5 @@ def verify_hotel(browser, cand: HotelCandidate) -> HotelResult:
         if hc.name:
             break
     if hc is None or not hc.name:
-        return HotelResult(cand, hc, reason="fiche non chargée")
+        return HotelResult(cand, hc, reason=PAGE_NOT_LOADED)
     return judge(cand, hc)

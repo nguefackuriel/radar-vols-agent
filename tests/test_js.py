@@ -1,5 +1,5 @@
-"""Les scripts JavaScript tournent dans un vrai Chromium sur des pages qui imitent Google
-(même structure de texte que les pages réelles). Vérifie l'enveloppe async et les formats de sortie."""
+"""The JavaScript extractors run in a real Chromium on pages that look like Google
+(same text structure as the real pages). Checks the async wrapper and the output formats."""
 import os
 
 import pytest
@@ -16,7 +16,7 @@ def page():
         p = pw.sync_playwright().start()
         kw = {"executable_path": os.environ["CHROMIUM_PATH"]} if os.environ.get("CHROMIUM_PATH") else {}
         b = p.chromium.launch(**kw)
-    except Exception as e:  # navigateur absent sur la machine de test
+    except Exception as e:  # no browser on the test machine
         pytest.skip(f"Chromium indisponible : {e}")
     pg = b.new_page()
     yield pg
@@ -31,7 +31,7 @@ def _divs(lines):
 def test_explore_js(page):
     rows = ["Paris", "15–22 janv. 2027", "Sans escale", "7 h", "680 $CA",
             "Athènes", "18–25 janv. 2027", "1 escale", "17 h 10 min", "1 115 $CA",
-            "Miami", "30 nov. – 8 déc.", "346 $CA", "1 escale", "3 h 51 min"]   # ancienne mise en page
+            "Miami", "30 nov. – 8 déc.", "346 $CA", "1 escale", "3 h 51 min"]   # old layout
     page.set_content(f"<title>Montréal vers Europe | Explorer</title><main>{_divs(rows)}</main>")
     out = page.evaluate(wrap(load_js("explore")))
     p = parse_explore(out)

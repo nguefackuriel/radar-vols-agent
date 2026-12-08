@@ -1,5 +1,5 @@
 [Unit]
-Description=Radar Vols : tous les jours à 8 h 23 (heure de Montréal)
+Description=Radar Vols: every day at 8:23 (Montreal time)
 
 [Timer]
 OnCalendar=*-*-* 08:23:00 America/Toronto

@@ -1,7 +1,7 @@
-"""Mode ombre : compare le résultat de l'agent open source à celui de l'agent en production.
+"""Shadow mode: compare the result of the open source agent with the production agent.
 
-Les deux agents partent du même état (data.json publié la veille) et tournent à la même heure.
-Une aubaine est « nouvelle » si elle n'existait pas (ou pas avec cette date de découverte) au départ.
+Both agents start from the same state (data.json published the day before) and run at the same time.
+A deal is "new" if it did not exist at the start (or not with this discovery date).
 """
 from __future__ import annotations
 
@@ -88,46 +88,46 @@ def compare(start: dict, prod: dict, oss: dict, day: str, oss_run: dict | None =
 
 
 def _fl(d: dict) -> str:
-    return f"{d['origin']}→{d['dest']} ({d['destCity']}) {d['depart']}/{d['ret']} : {d['price']} $ (−{d['pct']} %)"
+    return f"{d['origin']} to {d['dest']} ({d['destCity']}) {d['depart']}/{d['ret']}: {d['price']} $ (-{d['pct']} %)"
 
 
 def _ho(h: dict) -> str:
-    return f"{h['name']} — {h['city']} {h['checkin']} : {h['price']} $ (−{h['pct']} %)"
+    return f"{h['name']}, {h['city']} {h['checkin']}: {h['price']} $ (-{h['pct']} %)"
 
 
 def markdown(r: dict, recheck: dict | None = None) -> str:
     d = r["_detail"]
-    L = [f"# Mode ombre — {r['date']}", "",
-         f"Agent en production : exécution {r['prod_run']} · agent open source : exécution {r['oss_run']}", "",
-         "| | Production | Open source | En commun |", "|---|---:|---:|---:|",
-         f"| Nouveaux vols | {r['flights_new_prod']} | {r['flights_new_oss']} | {r['flights_exact']} identiques, "
-         f"{r['flights_route']} même route |",
-         f"| Nouveaux hôtels | {r['hotels_new_prod']} | {r['hotels_new_oss']} | {r['hotels_exact']} identiques, "
-         f"{r['hotels_name']} même hôtel |",
-         f"| Routes balayées | {r['routes_scanned_prod']} | {r['routes_scanned_oss']} | |",
-         f"| Hôtels en offre balayés | {r['hotels_scanned_prod']} | {r['hotels_scanned_oss']} | |",
-         f"| Vols actifs | {r['active_flights_prod']} | {r['active_flights_oss']} | |",
-         f"| Hôtels actifs | {r['active_hotels_prod']} | {r['active_hotels_oss']} | |", "",
-         f"- Recouvrement des routes (Jaccard) : **{r['flights_route_jaccard']}** ; des destinations : "
-         f"{r['flights_dest_jaccard']} ; des hôtels : **{r['hotels_name_jaccard']}**",
-         f"- Accord sur les expirations : vols {r['expire_agree_flights']}, hôtels {r['expire_agree_hotels']}",
-         f"- Écart moyen de prix sur les vols identiques : "
-         f"{'n/a' if r['price_gap_avg'] == '' else str(r['price_gap_avg']) + ' $'}",
-         f"- Modèle local : {r['llm_calls']} appels, {r['llm_tokens']} jetons, exécution de {r['oss_minutes']} min "
-         "(0 $ de jetons)", ""]
+    gap = "n/a" if r["price_gap_avg"] == "" else f"{r['price_gap_avg']} $"
+    L = [f"# Shadow mode report, {r['date']}", "",
+         f"Production agent run: {r['prod_run']}. Open source agent run: {r['oss_run']}.", "",
+         "| | Production | Open source | Shared |", "|---|---:|---:|---:|",
+         f"| New flights | {r['flights_new_prod']} | {r['flights_new_oss']} | {r['flights_exact']} same deal, "
+         f"{r['flights_route']} same route |",
+         f"| New hotels | {r['hotels_new_prod']} | {r['hotels_new_oss']} | {r['hotels_exact']} same deal, "
+         f"{r['hotels_name']} same hotel |",
+         f"| Routes scanned | {r['routes_scanned_prod']} | {r['routes_scanned_oss']} | |",
+         f"| Hotel offers scanned | {r['hotels_scanned_prod']} | {r['hotels_scanned_oss']} | |",
+         f"| Active flights | {r['active_flights_prod']} | {r['active_flights_oss']} | |",
+         f"| Active hotels | {r['active_hotels_prod']} | {r['active_hotels_oss']} | |", "",
+         f"- Route overlap (Jaccard): **{r['flights_route_jaccard']}**; destinations: "
+         f"{r['flights_dest_jaccard']}; hotels: **{r['hotels_name_jaccard']}**",
+         f"- Agreement on expired deals: flights {r['expire_agree_flights']}, hotels {r['expire_agree_hotels']}",
+         f"- Average price gap on identical flights: {gap}",
+         f"- Local model: {r['llm_calls']} calls, {r['llm_tokens']} tokens, run time {r['oss_minutes']} min "
+         "(0 $ in tokens)", ""]
     for title, keys, src, fmt in [
-        ("Vols trouvés par les deux", d["flights_both"], d["of"], _fl),
-        ("Vols seulement en production", d["flights_prod_only"], d["cf"], _fl),
-        ("Vols seulement en open source", d["flights_oss_only"], d["of"], _fl),
-        ("Hôtels seulement en production", d["hotels_prod_only"], d["ch"], _ho),
-        ("Hôtels seulement en open source", d["hotels_oss_only"], d["oh"], _ho)]:
+        ("Flights found by both", d["flights_both"], d["of"], _fl),
+        ("Flights found only in production", d["flights_prod_only"], d["cf"], _fl),
+        ("Flights found only by the open source agent", d["flights_oss_only"], d["of"], _fl),
+        ("Hotels found only in production", d["hotels_prod_only"], d["ch"], _ho),
+        ("Hotels found only by the open source agent", d["hotels_oss_only"], d["oh"], _ho)]:
         if keys:
             L += [f"## {title} ({len(keys)})", ""] + [f"- {fmt(src[k])}" for k in keys[:25]] + [""]
     if recheck:
-        L += ["## Contre-vérification des écarts", "",
-              "Chaque aubaine trouvée par un seul agent est revérifiée tout de suite par le vérificateur open source :", ""]
+        L += ["## Second check of the differences", "",
+              "Each deal found by only one agent is checked again right away by the open source checker:", ""]
         L += [f"- {line}" for line in recheck.get("lines", [])] + [""]
-        L.append(f"Confirmées maintenant : {recheck.get('confirmed', 0)} sur {recheck.get('checked', 0)}.")
+        L.append(f"Confirmed now: {recheck.get('confirmed', 0)} of {recheck.get('checked', 0)}.")
     return "\n".join(L) + "\n"
 
 

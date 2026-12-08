@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Diagnostic complet de la version sans Docker (modèle, Google, sites, accès).
+# Full check of the setup without Docker (model, Google, deal sites, access keys).
 set -uo pipefail
 . "$(dirname "$0")/lib-local.sh"
 ensure_system_deps || exit 1

@@ -1,4 +1,4 @@
-# Agent Radar Vols : Python + Playwright (Chromium affiché dans un écran virtuel Xvfb)
+# Radar Vols agent: Python + Playwright (Chromium shown on a virtual Xvfb screen)
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -20,6 +20,6 @@ RUN pip install --no-cache-dir ".[dev]" \
     && rm -rf /var/lib/apt/lists/*
 COPY tests ./tests
 
-# Chromium affiché (Google Flights Explorer ne charge pas sa carte sans affichage)
+# Chromium with a screen (Google Flights Explorer does not load its map without one)
 ENTRYPOINT ["xvfb-run", "-a", "-s", "-screen 0 1440x1000x24", "radar"]
 CMD ["--help"]

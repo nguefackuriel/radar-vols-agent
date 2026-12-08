@@ -1,9 +1,9 @@
-# Fonctions communes de la version sans Docker (serveur Jupyter, GPU NVIDIA quelconque).
-# Tout est installé dans le dossier personnel, sauf quelques paquets système (apt) que
-# ensure_system_deps réinstalle si le conteneur a été redémarré.
+# Shared functions for the setup without Docker (Jupyter server, any NVIDIA GPU).
+# Everything goes into the home folder, except a few system packages (apt) that
+# ensure_system_deps installs again if the container was restarted.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-set -a; [ -f .env ] && . ./.env; set +a
+. "$(dirname "${BASH_SOURCE[0]}")/env.sh"; load_env .env
 OLLAMA_BIN="$HOME/.local/bin/ollama"
 export OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11434}"
 export OLLAMA_MODELS="${OLLAMA_MODELS:-$HOME/.ollama/models}"
@@ -25,28 +25,28 @@ system_deps_ok() {
 
 ensure_system_deps() {
   system_deps_ok && return 0
-  log "paquets système manquants (conteneur redémarré ?) : installation avec sudo"
+  log "system packages missing (container restarted?): installing with sudo"
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth zstd fonts-noto-core fonts-noto-color-emoji >/dev/null
   [ -x "$VENV/bin/playwright" ] && sudo "$VENV/bin/playwright" install-deps chromium >/dev/null
-  system_deps_ok || { log "✘ dépendances système incomplètes"; return 1; }
+  system_deps_ok || { log "✘ system packages still missing"; return 1; }
 }
 
 ollama_up() { curl -fsS "http://$OLLAMA_HOST/api/version" >/dev/null 2>&1; }
 
 start_ollama() {
   if ollama_up; then STARTED_OLLAMA=0; return 0; fi
-  log "démarrage d'Ollama ($OLLAMA_HOST, GPU $CUDA_VISIBLE_DEVICES)"
+  log "starting Ollama ($OLLAMA_HOST, GPU $CUDA_VISIBLE_DEVICES)"
   nohup "$OLLAMA_BIN" serve >>data/logs/ollama.log 2>&1 &
   echo $! > data/ollama.pid
   STARTED_OLLAMA=1
   for _ in $(seq 1 60); do ollama_up && return 0; sleep 2; done
-  log "✘ Ollama ne répond pas (voir data/logs/ollama.log)"; return 1
+  log "✘ Ollama does not answer (see data/logs/ollama.log)"; return 1
 }
 
 stop_ollama() {
   if [ "${STARTED_OLLAMA:-0}" = 1 ] && [ -f data/ollama.pid ]; then
-    kill "$(cat data/ollama.pid)" 2>/dev/null && log "Ollama arrêté (GPU libéré)"
+    kill "$(cat data/ollama.pid)" 2>/dev/null && log "Ollama stopped (GPU freed)"
     rm -f data/ollama.pid
   fi
 }

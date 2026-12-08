@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rapport du mode ombre sans Docker : attend la publication de la production (jusqu'à 3 h).
+# Shadow mode report without Docker: waits for the production run to be published (up to 3 h).
 set -uo pipefail
 . "$(dirname "$0")/lib-local.sh"
 LOG="data/logs/$(date +%F)-compare.log"
@@ -8,7 +8,7 @@ LOG="data/logs/$(date +%F)-compare.log"
   for _ in $(seq 1 12); do
     radar compare --recheck --push && exit 0
     code=$?; [ $code -ne 2 ] && exit $code
-    log "la production n'a pas encore publié : nouvel essai dans 15 min"; sleep 900
+    log "production has not published yet: next try in 15 min"; sleep 900
   done
   exit 2
 } 2>&1 | tee -a "$LOG"

@@ -1,192 +1,195 @@
-# Radar Vols — agent IA open source
+# Radar Vols: open source AI agent
 
-Agent qui repère chaque jour des **billets d'avion aller-retour nettement sous leur prix habituel**
-au départ de Montréal (YUL) et des aéroports voisins (Québec, Ottawa, Burlington, Plattsburgh),
-et des **hôtels en rabais dans 25 villes du Canada**. Les résultats alimentent la page publique
+Every day, this agent finds **round-trip flights well below their usual price** from Montreal (YUL)
+and nearby airports (Quebec City, Ottawa, Burlington, Plattsburgh), and **hotel deals in 25 cities
+across Canada**. The results feed the public page
 [nguefackuriel.github.io/radar-vols-montreal](https://nguefackuriel.github.io/radar-vols-montreal/).
 
-Cette version tourne entièrement sur **un serveur avec un GPU de 48 Go**, avec un modèle à poids
-ouverts (**Qwen3.8-27B**, licence Apache 2.0). Deux façons de le servir, mêmes appels côté agent :
+It runs on **one server with a 48 GB GPU**, with an open-weight model (**Qwen3.8-27B**, Apache 2.0
+license). Two ways to serve the model, with the same calls on the agent side:
 
-- **Ollama**, sans Docker, modèle en 4 bits (~18 Go) : fonctionne sur tout GPU NVIDIA, y compris
-  les cartes Turing comme la Quadro RTX 8000, et dans un conteneur Jupyter ;
-- **vLLM** avec Docker Compose, modèle en FP8 (~30 Go) : pour les GPU Ampere ou plus récents.
+- **Ollama**, no Docker, 4-bit model (about 18 GB): works on any NVIDIA GPU, including Turing
+  cards such as the Quadro RTX 8000, and inside a Jupyter container;
+- **vLLM** with Docker Compose, FP8 model (about 30 GB): for Ampere GPUs or newer.
 
-Aucun appel à une API payante : 0 $ de jetons, quel que soit le nombre d'exécutions.
+No paid API: 0 $ in tokens, however many runs.
 
-## Ce qui est démontré
+## What this project shows
 
-| Compétence | Où |
+| Skill | Where |
 |---|---|
-| Orchestration d'agent en graphe d'états (LangGraph) | `radar/graph.py` |
-| Agent à outils (ReAct) avec garde-fous : domaines autorisés, validation de chaque fait par le code, erreurs renvoyées au modèle pour auto-correction | `radar/signals.py` |
-| Gestion du contexte : les pages déjà lues sont retirées du contexte (compaction) pour tenir dans 32 k jetons | `radar/llm.py` |
-| Sorties JSON contraintes par schéma (`json_schema`) + validation Pydantic + boucle de correction | `radar/geo.py`, `radar/llm.py` |
-| Extraction auto-réparatrice : si Google change sa mise en page, le modèle relit la page et chaque ligne est vérifiée dans le texte | `radar/flights.py` |
-| Séparation stricte jugement / calcul : le modèle ne produit jamais un prix ; tout chiffre publié est lu sur Google | `radar/rules.py` |
-| Évaluation en production (« mode ombre ») contre l'agent d'origine, rapport quotidien | `radar/compare.py`, `reports/` |
-| Observabilité : chaque appel au modèle est journalisé (durée, jetons) | `radar/store.py` |
-| Déploiement reproductible, avec ou sans Docker ; GPU partagé libéré après chaque exécution | `scripts/`, `docker-compose.yml` |
+| Agent orchestration as a state graph (LangGraph) | `radar/graph.py` |
+| Tool-calling agent (ReAct) with guardrails: allowed domains only, every fact checked by code, errors sent back to the model so it can fix them | `radar/signals.py` |
+| Context management: pages already read are removed from the context (compaction) to fit in 32k tokens | `radar/llm.py` |
+| Schema-constrained JSON output (`json_schema`) + Pydantic validation + a fix-it loop | `radar/geo.py`, `radar/llm.py` |
+| Self-healing extraction: if Google changes its layout, the model reads the page and each row is checked against the text | `radar/flights.py` |
+| Clear split between judgment and numbers: the model never produces a price; every published number is read on Google | `radar/rules.py` |
+| Evaluation in production ("shadow mode") against the original agent, with a daily report | `radar/compare.py`, `reports/` |
+| Observability: every model call is logged (time, tokens) | `radar/store.py` |
+| Repeatable deployment, with or without Docker; shared GPU freed after each run | `scripts/`, `docker-compose.yml` |
 
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-  subgraph GPU["Serveur GPU 48 Go"]
-    V["Ollama ou vLLM<br/>Qwen3.8-27B"]
+  subgraph GPU["GPU server, 48 GB"]
+    V["Ollama or vLLM<br/>Qwen3.8-27B"]
   end
   subgraph A["Agent (LangGraph)"]
-    S[sync] --> F[scan_flights<br/>Explorer ×28] --> G[read_signals<br/>agent à outils] --> SF[select_flights<br/>ville → aéroport] --> VF[verify_flights]
-    VF --> H[scan_hotels<br/>25 villes] --> SH[select_hotels] --> VH[verify_hotels] --> U[update_db] --> P[publish] --> N[notify] --> R[report]
+    S[sync] --> F[scan_flights<br/>Explorer x28] --> G[read_signals<br/>tool-calling agent] --> SF[select_flights<br/>city to airport] --> VF[verify_flights]
+    VF --> H[scan_hotels<br/>25 cities] --> SH[select_hotels] --> VH[verify_hotels] --> U[update_db] --> P[publish] --> N[notify] --> R[report]
   end
-  G -. appels d'outils .-> V
-  SF -. JSON contraint .-> V
-  F -. réparation .-> V
-  F & VF & H & VH --> B["Chromium (Playwright, Xvfb)<br/>Google Flights / Hôtels"]
-  G --> W["YULdeals · YOWdeals · Flytrippers"]
-  P --> GH["data.json → GitHub Pages"]
-  N --> M["courriels (mode réel)"]
+  G -. tool calls .-> V
+  SF -. constrained JSON .-> V
+  F -. repair .-> V
+  F & VF & H & VH --> B["Chromium (Playwright, Xvfb)<br/>Google Flights / Hotels"]
+  G --> W["YULdeals, YOWdeals, Flytrippers"]
+  P --> GH["data.json to GitHub Pages"]
+  N --> M["emails (live mode)"]
 ```
 
-**Ce que fait le modèle** (le jugement) : lire les sites d'aubaines et en tirer des pistes vérifiables,
-associer une ville affichée par Google (« Archipel de Santorin ») au bon aéroport (JTR), réparer une
-extraction cassée.
+**What the model does** (judgment): read the deal sites and turn them into leads that can be
+checked, match a city shown by Google ("Archipel de Santorin") with the right airport (JTR), and
+repair a broken extraction.
 
-**Ce que fait le code** (l'exactitude) : les mêmes scripts JavaScript que l'agent d'origine pour lire
-Google, le même encodeur de liens Google Flights, les mêmes règles de sélection, de confirmation
-(« actuellement bas » et ≥ 15 % pour un vol, ≥ 20 % pour un hôtel), d'expiration et de plafonds.
+**What the code does** (exactness): the same JavaScript extractors as the original agent to read
+Google, the same Google Flights link encoder, and the same rules to pick, confirm ("actuellement
+bas" and at least 15 % off for a flight, 20 % for a hotel), expire and cap deals.
 
-## Mêmes résultats que l'agent d'origine
+Google is read in French (`hl=fr`), and the emails and the public page are in French, so some
+strings in the code are in French on purpose.
 
-Les règles sont reprises une à une (`radar/config.py` les regroupe toutes). Ce qui est vérifié par les tests :
+## Same results as the original agent
 
-- les liens Google Flights générés sont **identiques** à ceux des 123 vols publiés ;
-- le calendrier des hôtels (vendredi choisi pour chaque ville) reproduit **toutes** les dates
-  utilisées par la production sur les 6 derniers jours ;
-- pays et région déduits du code IATA coïncident avec ceux publiés pour chaque vol ;
-- l'export `data.json` est **octet pour octet** celui de la production à partir des mêmes données ;
-- l'état publié par la production est un point fixe des règles d'expiration et de variété ;
-- les quatre scripts JavaScript tournent dans un vrai Chromium et donnent les formats attendus.
+The rules are copied one by one (`radar/config.py` holds them all). The tests check that:
 
-Deux exécutions ne peuvent pas être identiques à l'octet près : les prix de Google bougent d'une minute
-à l'autre et l'agent d'origine choisit ses candidats avec un peu de latitude. C'est pourquoi on mesure
-l'écart chaque jour en **mode ombre** : les deux agents partent du même état à 8 h 23, l'agent open source
-n'envoie rien, et un rapport compare les nouveautés, les expirations et revérifie aussitôt chaque écart.
-On bascule quand les rapports montrent que les deux agents trouvent les mêmes aubaines.
+- the Google Flights links are **identical** to those of the 123 published flights;
+- the hotel calendar (which Friday for each city) gives **all** the dates used by production
+  over the last 6 days;
+- country and region, found from the IATA code, match the published ones for every flight;
+- the `data.json` export is **byte for byte** the production one, from the same data;
+- the state published by production does not change when our expiry and variety rules run on it;
+- the four JavaScript extractors run in a real Chromium and give the expected formats.
 
-## Installation sur le serveur
+Two runs can never match byte for byte: Google prices move from one minute to the next, and the
+original agent has some freedom when it picks candidates. That is why the gap is measured every
+day in **shadow mode**: both agents start from the same state at 8:23, the open source agent sends
+nothing, and a report compares new deals and expired deals, then checks each difference again.
+We switch when the reports show that both agents find the same deals.
 
-Commence par le diagnostic (lecture seule) :
+## Setup
+
+Start with the server check (read only):
 
 ```bash
 git clone https://github.com/nguefackuriel/radar-vols-agent.git
 cd radar-vols-agent
-bash scripts/check-server.sh        # système, sudo, GPU, conteneurs, disque, réseau
+bash scripts/check-server.sh        # system, sudo, GPU, containers, disk, network
 ```
 
-### Option A — sans Docker (serveur Jupyter, GPU Turing) : Ollama
+### Option A: no Docker (Jupyter server, Turing GPU), with Ollama
 
-Pour un terminal qui tourne déjà dans un conteneur (JupyterHub, utilisateur `jovyan`) ou une carte
-Turing (Quadro RTX 8000, RTX 6000, T4) qui ne gère ni le FP8 ni le bfloat16. Il faut sudo pour
-quelques paquets système ; tout le reste va dans le dossier personnel.
+For a terminal that already runs inside a container (JupyterHub, user `jovyan`), or a Turing card
+(Quadro RTX 8000, RTX 6000, T4) that supports neither FP8 nor bfloat16. You need sudo for a few
+system packages; everything else goes into your home folder.
 
 ```bash
-bash scripts/setup-local.sh         # Xvfb, Python .venv, Chromium, Ollama, modèle (~18 Go), .env
-nano .env                           # renseigner GIT_TOKEN (voir plus bas)
-bash scripts/doctor-local.sh        # ✔ / ✘ pour le modèle, Google, les sites, les accès
-bash scripts/run-local.sh shadow --quick   # essai : 2 pages Explorer et 2 villes
+bash scripts/setup-local.sh         # Xvfb, Python .venv, Chromium, Ollama, model (~18 GB), .env
+nano .env                           # fill in GIT_TOKEN (see below)
+bash scripts/doctor-local.sh        # ✔ / ✘ for the model, Google, the deal sites, the access keys
+bash scripts/run-local.sh shadow --quick   # quick test: 2 Explorer pages and 2 cities
 ```
 
-Planification sans cron ni systemd (le planificateur vit tant que le conteneur tourne) :
+Schedule without cron or systemd (the scheduler lives as long as the container runs):
 
 ```bash
-nohup bash scripts/scheduler.sh >/dev/null 2>&1 &     # 8 h 23 : agent ; 10 h 45 : rapport
-tail -f data/logs/scheduler.log                        # suivre
-kill "$(cat data/scheduler.pid)"                       # arrêter
+nohup bash scripts/scheduler.sh >/dev/null 2>&1 &     # 8:23 agent, 10:45 report
+tail -f data/logs/scheduler.log                        # follow
+kill "$(cat data/scheduler.pid)"                       # stop
 ```
 
-Si le conteneur redémarre, les paquets système disparaissent : `run-local.sh` les réinstalle
-tout seul ; il suffit de relancer le planificateur. Ollama ne garde le modèle en mémoire GPU que
-pendant l'exécution, puis il est arrêté (`STOP_LLM_AFTER_RUN=0` pour le garder).
+If the container restarts, the system packages are gone: `run-local.sh` installs them again by
+itself; just start the scheduler again. Ollama keeps the model in GPU memory only during the run,
+then it is stopped (`STOP_LLM_AFTER_RUN=0` to keep it).
 
-### Option B — avec Docker : vLLM
+### Option B: with Docker, with vLLM
 
-Pour une machine (pas un conteneur) avec un GPU Ampere ou plus récent. Si Docker manque et que ton
-compte a sudo (Ubuntu, Debian, RHEL, Rocky, Alma, Fedora) :
+For a machine (not a container) with an Ampere GPU or newer. If Docker is missing and your account
+has sudo (Ubuntu, Debian, RHEL, Rocky, Alma, Fedora):
 
 ```bash
-bash scripts/install-docker.sh      # Docker Engine + NVIDIA Container Toolkit, puis tests
-exit                                # se reconnecter pour utiliser docker sans sudo
+bash scripts/install-docker.sh      # Docker Engine + NVIDIA Container Toolkit, then tests
+exit                                # log in again to use docker without sudo
 ```
 
-Sur un serveur partagé, préviens l'admin du labo : le démon Docker modifie les règles réseau de la machine.
-Le script refuse de s'exécuter dans un conteneur, où Docker ne peut pas fonctionner.
+On a shared server, tell the lab admin first: the Docker daemon changes the network rules of the
+machine. The script refuses to run inside a container, where Docker cannot work.
 
 ```bash
-cp .env.example .env                                   # puis remplir GIT_TOKEN (voir plus bas)
+cp .env.example .env                                   # then fill in GIT_TOKEN (see below)
 docker compose build agent
-docker compose up -d vllm                              # 1er démarrage : téléchargement d'environ 30 Go
-docker compose logs -f vllm                            # attendre « Application startup complete »
-docker compose run --rm agent doctor                   # modèle, Google, sites d'aubaines, accès
-docker compose run --rm agent run --quick              # essai : 2 pages Explorer et 2 villes
+docker compose up -d vllm                              # first start: about 30 GB to download
+docker compose logs -f vllm                            # wait for "Application startup complete"
+docker compose run --rm agent doctor                   # model, Google, deal sites, access keys
+docker compose run --rm agent run --quick              # quick test: 2 Explorer pages and 2 cities
 ```
 
-`doctor` affiche ✔ ou ✘ pour : le modèle (JSON et appels d'outils), Google Flights Explorer, la
-vérification d'un vol, Google Hôtels, les trois sites d'aubaines, le data.json de la production,
-le jeton GitHub et le SMTP s'ils sont fournis.
+`doctor` shows ✔ or ✘ for: the model (JSON and tool calls), Google Flights Explorer, one flight
+check, Google Hotels, the three deal sites, the production data.json, and the GitHub token and SMTP
+login when they are set.
 
-Planifier : `crontab -e` avec le contenu de `deploy/crontab.example`, ou les minuteries systemd :
+To schedule: `crontab -e` with the content of `deploy/crontab.example`, or the systemd timers:
 
 ```bash
 mkdir -p ~/.config/systemd/user && cp deploy/systemd/* ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now radar-run.timer radar-compare.timer
-loginctl enable-linger "$USER"    # pour que les minuteries tournent sans session ouverte
+loginctl enable-linger "$USER"    # so the timers run without an open session
 ```
 
-`scripts/run-daily.sh` démarre vLLM, lance l'agent (le modèle charge pendant le balayage d'Explorer),
-puis arrête vLLM pour rendre le GPU aux autres utilisateurs du labo (`STOP_LLM_AFTER_RUN=0` pour le garder).
+`scripts/run-daily.sh` starts vLLM, runs the agent (the model loads while Explorer is scanned), then
+stops vLLM to give the GPU back to the other lab users (`STOP_LLM_AFTER_RUN=0` to keep it).
 
-### Jeton GitHub
+### GitHub token
 
-GitHub → Settings → Developer settings → Fine-grained tokens → accès aux dépôts
-`radar-vols-agent` (et, au moment de la bascule, `radar-vols-montreal`), permission **Contents : Read and write**.
-Le jeton va dans `.env` (`GIT_TOKEN=`), qui n'est jamais publié. Les commits sont signés au nom d'Uriel.
+GitHub, Settings, Developer settings, Fine-grained tokens: give access to `radar-vols-agent` (and,
+when going live, `radar-vols-montreal`), permission **Contents: Read and write**. The token goes in
+`.env` (`GIT_TOKEN=`), which is never published. Commits are made in Uriel's name.
 
-## Commandes
+## Commands
 
-| Commande | Rôle |
+| Command | What it does |
 |---|---|
-| `radar run [--mode shadow\|live] [--only flights\|hotels] [--quick] [--no-llm]` | exécution complète |
-| `radar compare [--date AAAA-MM-JJ] [--recheck] [--push]` | rapport du mode ombre |
-| `radar doctor` | diagnostic |
-| `radar sync` | importe l'état publié par la production (avant la bascule) |
+| `radar run [--mode shadow\|live] [--only flights\|hotels] [--quick] [--no-llm]` | full run |
+| `radar compare [--date YYYY-MM-DD] [--recheck] [--push]` | shadow mode report |
+| `radar doctor` | checks |
+| `radar sync` | import the state published by production (before going live) |
 
-Sans Docker : `scripts/run-local.sh`, `scripts/compare-local.sh`, `scripts/doctor-local.sh` (ou, après
-`. .venv/bin/activate`, `xvfb-run -a radar <commande>`). Avec Docker : `docker compose run --rm agent <commande>`.
-Chaque exécution laisse dans
-`data/runs/AAAA-MM-JJ/` : `start.json`, `data.json`, `run.json` (candidats, nouveautés, expirations,
-appels au modèle), `alert.txt` et les brouillons de courriels.
+Without Docker: `scripts/run-local.sh`, `scripts/compare-local.sh`, `scripts/doctor-local.sh` (or,
+after `. .venv/bin/activate`, `xvfb-run -a radar <command>`). With Docker:
+`docker compose run --rm agent <command>`. Each run leaves in `data/runs/YYYY-MM-DD/`: `start.json`,
+`data.json`, `run.json` (candidates, new deals, expired deals, model calls), `alert.txt` and the
+email drafts.
 
-## Bascule en mode réel
+## Going live
 
-1. Les rapports de `reports/` montrent un bon recouvrement plusieurs jours de suite.
-2. `radar sync` (repart de l'état publié).
-3. Dans `.env` : `RADAR_MODE=live`, `GIT_TOKEN` avec accès à `radar-vols-montreal`,
-   `SMTP_USER` et `SMTP_PASSWORD` (mot de passe d'application Gmail).
-4. Désactiver l'ancienne tâche planifiée. Les courriels partent séparément à Stella et à Uriel,
-   seulement quand il y a de nouvelles aubaines.
+1. The reports in `reports/` show a good overlap several days in a row.
+2. `radar sync` (start again from the published state).
+3. In `.env`: `RADAR_MODE=live`, `GIT_TOKEN` with access to `radar-vols-montreal`, `SMTP_USER` and
+   `SMTP_PASSWORD` (Gmail app password).
+4. Turn off the old scheduled task. Emails go separately to Stella and to Uriel, only when there
+   are new deals.
 
-## Dépannage
+## Troubleshooting
 
-- **Google bloque le réseau de l'université** (`doctor` : 0 destination, page « trafic inhabituel ») :
-  renseigner `BROWSER_PROXY` (par ex. un tunnel `ssh -D 1080` vers une machine hors campus puis
+- **Google blocks the university network** (`doctor`: 0 destinations, "unusual traffic" page): set
+  `BROWSER_PROXY` (for example an `ssh -D 1080` tunnel to a machine outside the campus, then
   `BROWSER_PROXY=socks5://127.0.0.1:1080`).
-- **Mémoire du GPU** : vérifier avec `nvidia-smi` ce qu'utilisent les autres. Avec Ollama, réduire
-  `OLLAMA_CONTEXT_LENGTH` (24576) puis relancer `scripts/setup-local.sh`. Avec vLLM, baisser `VLLM_MAX_MODEL_LEN` (24576) ou `VLLM_GPU_UTIL` si le GPU est partagé.
-  Sur une carte Ampere (RTX A6000), les poids FP8 passent par les noyaux Marlin (W8A16) ; sur Ada (L40S),
-  le FP8 est natif.
-- **Image `vllm/vllm-openai:qwen38` introuvable** : `VLLM_IMAGE=vllm/vllm-openai:latest` (vLLM ≥ 0.17).
+- **GPU memory**: check with `nvidia-smi` what other users take. With Ollama, lower
+  `OLLAMA_CONTEXT_LENGTH` (24576) and run `scripts/setup-local.sh` again. With vLLM, lower
+  `VLLM_MAX_MODEL_LEN` (24576) or `VLLM_GPU_UTIL`. On an Ampere card (RTX A6000), FP8 weights use the
+  Marlin kernels (W8A16); on Ada (L40S), FP8 is native.
+- **Image `vllm/vllm-openai:qwen38` not found**: `VLLM_IMAGE=vllm/vllm-openai:latest` (vLLM 0.17 or newer).
 
 ## Tests
 
@@ -195,10 +198,10 @@ pip install -e ".[dev]" && playwright install chromium
 pytest -q
 ```
 
-Les tests rejouent des sorties réelles de Google relevées le 8 décembre 2026 (`tests/fixtures/`)
-et le data.json publié ce jour-là ; un faux navigateur et un faux modèle permettent de dérouler le
-graphe complet sans GPU ni réseau.
+The tests replay real Google outputs read on December 8, 2026 (`tests/fixtures/`) and the
+data.json published that day; a fake browser and a fake model run the full graph with no GPU and
+no network.
 
-## Licence
+## License
 
-MIT. Le modèle Qwen3.8 est distribué sous licence Apache 2.0.
+MIT. The Qwen3.8 model is released under the Apache 2.0 license.

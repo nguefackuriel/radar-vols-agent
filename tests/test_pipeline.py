@@ -1,5 +1,5 @@
-"""Exécution complète du graphe en mode ombre, avec un faux navigateur (sorties réelles rejouées)
-et un faux modèle. Vérifie l'enchaînement des étapes, la base, data.json, les courriels et le rapport."""
+"""Full graph run in shadow mode, with a fake browser (real outputs replayed) and a fake
+model. Checks the step chain, the database, data.json, the emails and the report."""
 import json
 from datetime import date
 
@@ -38,32 +38,32 @@ def test_full_run_shadow(tmp_path, reference):
     assert start == reference
     run_info = json.loads((rd / "run.json").read_text())
     new_f = run_info["flights"]["new"]
-    # le signal Cancún et des routes Explorer sont confirmés (tendance « actuellement bas » rejouée)
+    # the Cancún lead and Explorer routes are confirmed (replayed "actuellement bas" trend)
     assert "YQB-CUN-2027-02-02" in new_f
     assert any(i.startswith("YUL-") and i.split("-")[1] in ("CDG", "LIS", "VLC", "KEF", "JTR", "KRK", "ATH")
                for i in new_f)
     d = next(x for x in data["deals"] if x["origin"] == "YQB" and x["dest"] == "CUN" and x["depart"] == "2027-02-02")
     assert d["source"] == "Flytrippers" and d["price"] == 457 and d["region"] == "Mexique"
-    # hôtels : Banff (n° 10) et Montréal (n° 0) le 15 janv., selon le calendrier de la production
+    # hotels: Banff (no. 10) and Montréal (no. 0) on Jan 15, as in the production calendar
     new_h = run_info["hotels"]["new"]
     assert any(i.startswith("H-Banff-") and i.endswith("2027-01-15") for i in new_h)
     assert any(i.startswith("H-Montreal-") and i.endswith("2027-01-15") for i in new_h)
     assert data["meta"]["routesScanned"] == 7 and data["meta"]["hotelCities"] == 2
     assert data["meta"]["dealsNew"] == len(new_f) and data["meta"]["hotelsNew"] == len(new_h)
-    # mode ombre : brouillons de courriels, rien d'envoyé, aucune mention d'outil
+    # shadow mode: email drafts, nothing sent, no tool name
     mails = {p.name: p.read_text() for p in (rd / "emails").iterdir()}
     assert set(mails) == {"stellakarl2001.txt", "nguefackuriel.txt"}
     assert "Réponds à ce courriel pour ne plus recevoir" in mails["stellakarl2001.txt"]
     assert "nguefackuriel.github.io/radar-vols-montreal" in mails["stellakarl2001.txt"]
     for txt in mails.values():
-        for word in ("cl" + "aude", "anth" + "ropic"):     # aucun nom d'outil dans les courriels
+        for word in ("cl" + "aude", "anth" + "ropic"):     # no tool name in the emails
             assert word not in txt.lower()
     assert "Mode ombre" in out["alert"]
-    # la comparaison avec elle-même est parfaite
+    # comparing a run with itself gives a perfect score
     r = compare(start, data, data, "2026-12-08", run_info)
     assert r["flights_route_jaccard"] == 1.0 and r["hotels_name_jaccard"] == 1.0
     assert r["flights_new_oss"] == len(new_f)
-    assert "Mode ombre — 2026-12-08" in markdown(r)
+    assert "Shadow mode report, 2026-12-08" in markdown(r)
 
 
 def test_run_without_trend_publishes_nothing_new(tmp_path, reference):
@@ -71,7 +71,7 @@ def test_run_without_trend_publishes_nothing_new(tmp_path, reference):
     run(ctx)
     run_info = json.loads((ctx.settings.run_dir("2026-12-08") / "run.json").read_text())
     assert run_info["flights"]["new"] == []
-    # le signal sans tendance mais au prix annoncé + 10 % au plus passe en « À vérifier »
+    # a lead with no trend but a price at most 10 % above the posted one goes to "to check"
     assert [x["dest"] for x in run_info["flights"]["toCheck"]] == ["CUN"]
     assert not (ctx.settings.run_dir("2026-12-08") / "emails" / "stellakarl2001.txt").exists() or \
         run_info["hotels"]["new"]
@@ -85,9 +85,9 @@ def test_signal_validation():
                         "months": ["2027-02"]}, site)
     assert not err and ok.pairs == [("2027-02-09", "2027-02-16"), ("2027-02-23", "2027-03-02")]
     _, err = r._check({"destination": "Cancún", "price": 399, "published": "2026-12-06", "months": ["2027-02"]}, site)
-    assert "n'apparaît dans aucune page" in err                      # prix inventé refusé
+    assert "is not in any page read" in err                      # made-up price refused
     _, err = r._check({"destination": "Cancún", "price": 420, "published": "2026-11-30", "months": ["2027-02"]}, site)
-    assert "trop ancien" in err
+    assert "too old" in err
     _, err = r._check({"origin": "JFK", "destination": "Cancún", "price": 420, "published": "2026-12-07"}, site)
-    assert "hors zone" in err
-    assert r.fetch("https://evil.example.com/")["erreur"] == "domaine non autorisé"
+    assert "out of scope" in err
+    assert r.fetch("https://evil.example.com/")["error"] == "domain not allowed"
