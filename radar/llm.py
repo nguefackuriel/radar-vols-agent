@@ -188,8 +188,9 @@ def _short(text, n: int) -> str:
 
 def _preview(result) -> str:
     """Short view of a tool result for the log (page text is not printed)."""
-    if isinstance(result, dict) and "texte" in result:
-        return f"page {result.get('url', '')} ({len(result.get('texte', ''))} chars, {len(result.get('liens', []))} links)"
+    if isinstance(result, dict) and "text" in result:
+        return (f"page {result.get('url', '')} ({len(result.get('text', ''))} chars, "
+                f"{len(result.get('price_lines', []))} price lines, {len(result.get('links', []))} links)")
     if isinstance(result, list):
         return f"{len(result)} items"
     return json.dumps(result, ensure_ascii=False) if not isinstance(result, str) else result

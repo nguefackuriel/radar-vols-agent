@@ -26,7 +26,7 @@ log = logging.getLogger("radar.signals")
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
-PAGE_CHARS = 7000
+PAGE_CHARS = 8000
 MAX_FETCHES = 10
 
 
@@ -47,7 +47,12 @@ def allowed(url: str) -> bool:
     return any(host == d or host.endswith("." + d) for d in SIGNAL_DOMAINS)
 
 
+PRICE = re.compile(r"\d[\d\s\u00a0\u202f]*\s?\$|\$\s?\d")
+DEALISH = re.compile(r"deal|aubaine|vol-|flight|roundtrip|aller-retour|round-trip", re.I)
+
+
 def html_to_page(url: str, html: str) -> dict:
+    """Page text, the lines that hold a price, and the links (deal-looking links first)."""
     soup = BeautifulSoup(html, "html.parser")
     for t in soup(["script", "style", "noscript", "svg", "header", "footer", "nav", "form"]):
         t.decompose()
@@ -55,11 +60,14 @@ def html_to_page(url: str, html: str) -> dict:
     for a in soup.find_all("a", href=True):
         href = urljoin(url, a["href"]).split("#")[0]
         text = " ".join(a.get_text(" ").split())
-        if allowed(href) and href != url and len(text) > 15 and href not in seen:
+        if allowed(href) and href.rstrip("/") != url.rstrip("/") and len(text) > 15 and href not in seen:
             seen.add(href)
-            links.append({"title": text[:140], "url": href})
-    text = "\n".join(l.strip() for l in soup.get_text("\n").splitlines() if l.strip())
-    return {"url": url, "text": text, "links": links[:40]}
+            score = 2 * bool(PRICE.search(text)) + bool(DEALISH.search(text + " " + href))
+            links.append((-score, len(links), {"title": text[:140], "url": href}))
+    links = [x[2] for x in sorted(links)][:60]
+    lines = [l.strip() for l in soup.get_text("\n").splitlines() if l.strip()]
+    price_lines = [l[:200] for l in lines if PRICE.search(l)][:60]
+    return {"url": url, "text": "\n".join(lines), "links": links, "price_lines": price_lines}
 
 
 def month_pairs(month: str, n: int) -> list[tuple[str, str]]:
@@ -78,34 +86,50 @@ class SignalReader:
                                          headers={"User-Agent": UA, "Accept-Language": "fr-CA,fr;q=0.9,en;q=0.7"})
         self.texts: dict[str, str] = {}
         self.fetches = 0
+        self.home: set[str] = set()
 
     # ------------------------------------------------------------ outils
+    def _get_static(self, url: str) -> dict | None:
+        try:
+            r = self.http.get(url)
+            if r.status_code == 200 and len(r.text) > 2000:
+                return html_to_page(str(r.url), r.text)
+        except httpx.HTTPError as e:
+            log.info("plain request refused (%s), trying the browser", e)
+        return None
+
+    def _get_rendered(self, url: str) -> dict | None:
+        if self.browser is None:
+            return None
+        self.browser.goto(url)
+        self.browser.page.wait_for_timeout(3500)          # deal lists are often filled by JavaScript
+        return html_to_page(self.browser.page.url, self.browser.page.content())
+
     def fetch(self, url: str) -> dict:
         if not allowed(url):
             return {"error": "domain not allowed"}
-        if self.texts and url.rstrip("/") == next(iter(self.texts)).rstrip("/"):
+        if url.split("#")[0].rstrip("/") in self.home:
             return {"note": "home page already shown above (it stays in the context): open an article or call finish"}
         self.fetches += 1
         if self.fetches > MAX_FETCHES:
             return {"error": "page limit reached: save what you have and finish"}
-        page = None
-        try:
-            r = self.http.get(url)
-            if r.status_code == 200 and len(r.text) > 2000:
-                page = html_to_page(str(r.url), r.text)
-        except httpx.HTTPError as e:
-            log.info("plain request refused (%s), trying the browser", e)
-        if (page is None or len(page["text"]) < 500) and self.browser is not None:
+        page = self._get_static(url)
+        # few prices in the plain HTML: the list is probably built by JavaScript, so render the page
+        if page is None or len(page["text"]) < 500 or len(page["price_lines"]) < 3:
             try:
-                self.browser.goto(url)
-                self.browser.page.wait_for_timeout(2500)
-                page = html_to_page(self.browser.page.url, self.browser.page.content())
+                rendered = self._get_rendered(url)
+                if rendered and (page is None or len(rendered["price_lines"]) > len(page["price_lines"])):
+                    page = rendered
             except Exception as e:
-                return {"erreur": f"page illisible : {e}"}
+                if page is None:
+                    return {"error": f"page not readable: {str(e).splitlines()[0][:150]}"}
         if page is None:
-            return {"erreur": "page illisible"}
+            return {"error": "page not readable"}
+        if not self.texts:                               # first page = home page, under both addresses
+            self.home = {url.split("#")[0].rstrip("/"), page["url"].rstrip("/")}
         self.texts[page["url"]] = page["text"]
-        return {"url": page["url"], "texte": page["text"][:PAGE_CHARS], "liens": page["links"]}
+        return {"url": page["url"], "price_lines": page["price_lines"], "links": page["links"],
+                "text": page["text"][:PAGE_CHARS]}
 
     def _check(self, sig: dict, site: dict) -> tuple[Signal | None, str]:
         cutoff = self.today - timedelta(days=SIGNAL_MAX_AGE_DAYS)
@@ -124,6 +148,8 @@ class SignalReader:
             return None, "prix manquant"
         article = str(sig.get("article") or "").split("#")[0]
         page = next((t for u, t in self.texts.items() if article and u.rstrip("/") == article.rstrip("/")), None)
+        if page is None and article.rstrip("/") in self.home and self.texts:
+            page = next(iter(self.texts.values()))        # the home page, cited under its other address
         if page is not None:
             if price not in amounts_in(page):
                 return None, f"price {price} is not in the article {article}: copy the exact cash price from it"
@@ -175,7 +201,11 @@ class SignalReader:
             "destination (city), price (posted round-trip price, integer, as written), airline, published "
             "(YYYY-MM-DD), article (URL), date_pairs (one or two {depart, ret} pairs in YYYY-MM-DD if the article "
             "gives some) or else months (months available, YYYY-MM). If record_signal refuses, fix or drop "
-            "that lead. 4) call finish when you are done (even with no lead)."
+            "that lead. 4) call finish when you are done (even with no lead).\n"
+            "Each page comes with price_lines (the lines of the page that hold a price) and links (deal-looking "
+            "links first). If the home page itself lists deals with their price and date, you can save them with "
+            "article = the home page URL. Turn relative dates ('il y a 2 jours', '2 days ago') into YYYY-MM-DD "
+            "with today's date."
         )
         tools = {
             "fetch_page": ({"description": "Read a page of the deal site (text and links).",
@@ -205,6 +235,7 @@ class SignalReader:
         for site in SIGNAL_SITES:
             self.texts = {}
             self.fetches = 0
+            self.home = set()
             try:
                 sigs = self.read_site(site)
             except Exception as e:

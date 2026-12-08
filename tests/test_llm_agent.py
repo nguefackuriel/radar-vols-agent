@@ -158,3 +158,16 @@ def test_price_is_checked_in_the_cited_article():
     assert ok and not err
     _, err = r._check({**base, "price": 553, "article": "https://a/x"}, site)
     assert "not in the article" in err
+
+
+def test_deal_list_far_down_the_page_is_seen():
+    """Like the Flytrippers home page: long intro and many links, the deals come last."""
+    from radar.signals import html_to_page
+    intro = "".join(f"<p>Travel tip number {i}: how to save on flights and hotels this winter.</p>" for i in range(150))
+    blog = "".join(f'<a href="/fr/blog/post-{i}/">Travel blog post number {i} about trips</a>' for i in range(60))
+    deals = "".join(f'<a href="/fr/deals/vol-pas-cher-montreal-a-{c}/">Vols aller-retour Montréal - {c} pour {p}$</a>'
+                    for c, p in [("aruba", 433), ("tunis", 744), ("miami", 442)])
+    page = html_to_page("https://flytrippers.com/fr/?city=MTL", f"<html><body>{intro}{blog}{deals}</body></html>")
+    assert page["text"].find("aruba") > 8000                         # beyond the text sent to the model
+    assert page["price_lines"][0] == "Vols aller-retour Montréal - aruba pour 433$"
+    assert page["links"][0]["url"].endswith("/fr/deals/vol-pas-cher-montreal-a-aruba/")

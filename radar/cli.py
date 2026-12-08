@@ -120,12 +120,35 @@ def cmd_signals(a, s: Settings) -> int:
         sites = [x for x in C.SIGNAL_SITES if not a.site or x["source"].lower() == a.site.lower()]
         for site in sites:
             t0 = time.time()
-            reader.texts, reader.fetches = {}, 0
+            reader.texts, reader.fetches, reader.home = {}, 0, set()
             sigs = reader.read_site(site)
             print(f"\n{site['source']}: {len(sigs)} leads in {time.time() - t0:.0f} s")
             for x in sigs:
                 print(f"  {x.origin} -> {x.destination}: {x.price} $, {x.airline or '?'}, published {x.published}, "
                       f"dates {x.pairs}")
+    return 0
+
+
+# ------------------------------------------------------------------ page
+def cmd_page(a, s: Settings) -> int:
+    """Save what the agent sees on a deal-site page (plain HTML and rendered) to data/debug/."""
+    import json as _json
+    from .browser import Browser
+    from .signals import SignalReader
+    d = s.data_dir / "debug"
+    d.mkdir(parents=True, exist_ok=True)
+    with Browser(s) as b:
+        r = SignalReader(None, local_today(utc_now()), b)
+        for kind, page in (("static", r._get_static(a.url)), ("rendered", r._get_rendered(a.url))):
+            if page is None:
+                print(f"{kind}: nothing read")
+                continue
+            path = d / f"page-{kind}.txt"
+            path.write_text(f"{page['url']}\n\nPRICE LINES\n" + "\n".join(page["price_lines"]) +
+                            "\n\nLINKS\n" + _json.dumps(page["links"], ensure_ascii=False, indent=1) +
+                            "\n\nTEXT\n" + page["text"], encoding="utf-8")
+            print(f"{kind}: {page['url']}, {len(page['text'])} chars, {len(page['price_lines'])} price lines, "
+                  f"{len(page['links'])} links -> {path}")
     return 0
 
 
@@ -240,6 +263,8 @@ def main(argv=None) -> int:
     sub.add_parser("sync", help="import the state published by the production agent")
     g = sub.add_parser("signals", help="run only the deal-site agent and print its leads")
     g.add_argument("--site", help="YULdeals, YOWdeals or Flytrippers (default: all three)")
+    pg = sub.add_parser("page", help="save what the agent sees on a deal-site page (data/debug/)")
+    pg.add_argument("url")
     c = sub.add_parser("compare", help="shadow mode report")
     c.add_argument("--date")
     c.add_argument("--reference", help="production data.json (downloaded if not given)")
@@ -257,7 +282,7 @@ def main(argv=None) -> int:
     s = Settings()
     s.data_dir.mkdir(parents=True, exist_ok=True)
     return {"run": cmd_run, "sync": cmd_sync, "compare": cmd_compare, "doctor": cmd_doctor,
-            "signals": cmd_signals}[a.cmd](a, s)
+            "signals": cmd_signals, "page": cmd_page}[a.cmd](a, s)
 
 
 if __name__ == "__main__":
