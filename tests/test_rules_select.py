@@ -158,3 +158,23 @@ def test_apply_hotels():
     bad = parse_hotel_check(fixture("hotel_check_banff.txt").replace("sont actuellement bas", "sont actuellement élevés"))
     ch2 = rules.apply_hotels(hotels, [judge(a, bad)], NOW, TODAY)
     assert hotels["H-Banff-A-Banff-Boutique-Inn-2027-01-08"]["status"] == "expired" and ch2.expired
+
+
+def test_explore_tries_other_wording_when_region_ignored():
+    from radar.flights import scan_explore
+    from conftest import fixture
+
+    class Browser:
+        def __init__(self):
+            self.urls = []
+
+        def run(self, url, script, settle_ms=0):
+            self.urls.append(url)
+            if "Montreal" in url:          # only the wording with the city name works
+                return fixture("explore_yul_europe.txt")
+            return fixture("explore_yul_europe.txt").replace("vers Europe", "- Toutes destinations")
+
+    b = Browser()
+    rows, problems = scan_explore(b, None, {"YUL": ["Europe"]})
+    assert rows and not problems
+    assert len(b.urls) == 3 and "Flights%20from%20Montreal%20to%20Europe" in b.urls[-1]

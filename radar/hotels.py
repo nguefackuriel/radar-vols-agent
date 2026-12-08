@@ -117,7 +117,10 @@ def judge(cand: HotelCandidate, hc: HotelCheck) -> HotelResult:
     if not hc.low:
         r.reason = f"trend: {hc.trend or 'missing'}"
         return r
-    if not hc.price or not hc.pct or hc.pct < HOTEL_MIN_PCT:
+    if not hc.price or not hc.pct:
+        r.reason = "no price or no usual price on the page"
+        return r
+    if hc.pct < HOTEL_MIN_PCT:
         r.reason = f"discount too small ({hc.pct} %)"
         return r
     rating, reviews = (hc.rating, hc.reviews) if hc.rating is not None else (cand.rating, cand.reviews)

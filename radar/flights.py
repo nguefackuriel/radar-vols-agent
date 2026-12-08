@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel
 
-from .config import EXPLORE_PAGES, EXPLORE_TITLE, EXPLORE_URL, ORIGIN_CITY
+from .config import (EXPLORE_CITY_EN, EXPLORE_PAGES, EXPLORE_TITLE, EXPLORE_URL, EXPLORE_URL_ALT,
+                     ORIGIN_CITY)
 from .parsers import ExploreRow, FlightCheck, parse_explore, parse_flight_check, title_matches_origin
 from .util import digits, norm, parse_range, spaces
 
@@ -25,16 +26,21 @@ def scan_explore(browser, llm=None, pages: dict[str, list[str]] | None = None):
     problems: list[str] = []
     for origin, regions in (pages or EXPLORE_PAGES).items():
         for region in regions:
-            url = EXPLORE_URL.format(origin=origin, region=region)
+            urls = [EXPLORE_URL.format(origin=origin, region=region)] * 2   # reload once
+            if region != "anywhere":
+                urls += [u.format(origin=origin, region=region, city=EXPLORE_CITY_EN.get(origin, origin))
+                         for u in EXPLORE_URL_ALT]
             page = None
-            for attempt in range(2):          # reload once if the title or the list is wrong
+            for i, url in enumerate(urls):
                 try:
                     page = parse_explore(browser.run(url, "explore"), origin, region)
                 except Exception as e:
                     log.warning("Explorer %s->%s : %s", origin, region, e)
                     page = None
                     continue
-                if explore_title_ok(page.title, region) and page.rows:
+                if explore_title_ok(page.title, region) and (page.rows or i >= 1):
+                    if i >= 2:
+                        log.info("Explorer %s -> %s : region applied with another wording", origin, region)
                     break
             if page is not None and explore_title_ok(page.title, region) and not page.rows and llm is not None:
                 page.rows = heal_explore(browser, llm, origin, region)
@@ -43,7 +49,7 @@ def scan_explore(browser, llm=None, pages: dict[str, list[str]] | None = None):
                                 f"(title '{page.title if page else 'none'}')")
                 continue
             if not page.rows:
-                problems.append(f"Explorer {origin} vers {region.replace('%20', ' ')} : aucune destination lue")
+                problems.append(f"Explorer {origin} to {region.replace('%20', ' ')}: no destination read")
             rows += page.rows
             log.info("Explorer %s -> %s : %d destinations", origin, region, len(page.rows))
     return rows, problems

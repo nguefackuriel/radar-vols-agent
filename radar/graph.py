@@ -83,10 +83,14 @@ def build(ctx: Ctx):
 
     def sync(state: State) -> State:
         if s.mode == "shadow":
-            ref = ctx.reference if ctx.reference is not None else dataset.fetch_reference()
+            if ctx.reference is not None:
+                ref, where = ctx.reference, "given"
+            else:
+                ref, where = dataset.fetch_start_reference(ctx.day)
             (s.run_dir(ctx.day) / "start.json").write_text(dataset.dumps(ref), encoding="utf-8")
             ctx.store.replace_all(dataset.to_docs(ref))
-            log.info("starting state copied from the production agent: %d flights, %d hotels",
+            log.info("starting state copied from the production agent (%s, last run %s): %d flights, %d hotels",
+                     where, ref.get("meta", {}).get("lastRunAt"),
                      len(ref.get("deals", [])), len(ref.get("hotels", [])))
         n = geo.seed(list(ctx.store.all("deals").values()))
         if n:

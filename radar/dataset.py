@@ -47,6 +47,40 @@ def to_docs(data: dict) -> dict[str, dict[str, dict]]:
     return {"deals": deals, "hotels": hotels, "meta": {"status": dict(data.get("meta", {}))}}
 
 
+def _raw_parts(url: str) -> tuple[str, str, str]:
+    """https://raw.githubusercontent.com/OWNER/REPO/BRANCH/PATH -> (OWNER/REPO, BRANCH, PATH)."""
+    parts = url.split("raw.githubusercontent.com/", 1)[1].split("?")[0].split("/")
+    return f"{parts[0]}/{parts[1]}", parts[2], "/".join(parts[3:])
+
+
+def fetch_start_reference(day: str, url: str = REFERENCE_DATA_URL, timeout: float = 30,
+                          tz: str = "America/Toronto") -> tuple[dict, str]:
+    """The data.json production had at the start of `day` (Montreal time).
+
+    Shadow mode must start from the same state as the production run of the same day. If the
+    production agent already published today, take the last version committed before midnight.
+    Returns (data, where it came from).
+    """
+    from zoneinfo import ZoneInfo
+    current = fetch_reference(url, timeout)
+    if str(current.get("meta", {}).get("lastRunAt", ""))[:10] < day:
+        return current, "latest version"
+    start = datetime.fromisoformat(day).replace(tzinfo=ZoneInfo(tz)).astimezone(timezone.utc)
+    repo, _branch, path = _raw_parts(url)
+    r = httpx.get(f"https://api.github.com/repos/{repo}/commits",
+                  params={"path": path, "until": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "per_page": 1},
+                  timeout=timeout, headers={"Accept": "application/vnd.github+json"})
+    r.raise_for_status()
+    commits = r.json()
+    if not commits:
+        raise RuntimeError(f"no version of {path} before {day}")
+    sha = commits[0]["sha"]
+    old = httpx.get(f"https://raw.githubusercontent.com/{repo}/{sha}/{path}", timeout=timeout,
+                    follow_redirects=True)
+    old.raise_for_status()
+    return old.json(), f"version {sha[:7]} (before today's production run)"
+
+
 def fetch_reference(url: str = REFERENCE_DATA_URL, timeout: float = 30) -> dict:
     """Download the published data.json (?t= skips the raw.githubusercontent.com cache)."""
     import time

@@ -25,6 +25,12 @@ EXPLORE_PAGES: dict[str, list[str]] = {
     "PBG": ["anywhere"],
 }
 EXPLORE_URL = "https://www.google.com/travel/explore?q=Flights%20from%20{origin}%20to%20{region}&curr=CAD&hl=fr&gl=CA"
+# Other wordings, tried only when Google ignores the region (title stays "Toutes destinations").
+EXPLORE_URL_ALT = (
+    "https://www.google.com/travel/explore?q=Flights%20from%20{city}%20to%20{region}&curr=CAD&hl=fr&gl=CA",
+    "https://www.google.com/travel/explore?q=Flights%20to%20{region}%20from%20{origin}&curr=CAD&hl=fr&gl=CA",
+)
+EXPLORE_CITY_EN = {"YUL": "Montreal", "YQB": "Quebec%20City", "YOW": "Ottawa", "BTV": "Burlington", "PBG": "Plattsburgh"}
 
 # What the page title must contain for each region ("Montréal vers Europe | Explorer").
 EXPLORE_TITLE: dict[str, str | None] = {
