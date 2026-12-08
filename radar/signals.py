@@ -43,6 +43,12 @@ class Signal:
     published: str = ""
     article: str = ""
     pairs: list[tuple[str, str]] = field(default_factory=list)
+    country: str = ""          # country or province, as written (Sydney, Nouvelle-Écosse is not Sydney, Australia)
+
+    @property
+    def place(self) -> str:
+        """Name used to find the airport: the city with its country when the page gives it."""
+        return f"{self.destination}, {self.country}" if self.country else self.destination
 
 
 def allowed(url: str) -> bool:
@@ -213,7 +219,7 @@ class SignalReader:
         if not pairs:
             return None, "no future date: give date_pairs (YYYY-MM-DD) or months (YYYY-MM)"
         return Signal(site["source"], origin, dest, price, str(sig.get("airline") or ""), pub.isoformat(),
-                      str(sig.get("article") or ""), pairs[:2]), ""
+                      str(sig.get("article") or ""), pairs[:2], str(sig.get("country") or "").strip()), ""
 
     # ------------------------------------------------------------ agent
     def read_site(self, site: dict) -> list[Signal]:
@@ -249,7 +255,7 @@ class SignalReader:
             "or later. Skip deals in points or miles: cash prices only.\n"
             "Method: 1) read the home page with fetch_page; 2) open each recent article with fetch_page; "
             "3) for each destination in an article, call record_signal with: origin (IATA code of the departure), "
-            "destination (city), price (posted round-trip price, integer, as written), airline, published "
+            "destination (city), country (its country or province, as written), price (posted round-trip price, integer, as written), airline, published "
             "(YYYY-MM-DD), article (URL), date_pairs (one or two {depart, ret} pairs in YYYY-MM-DD if the article "
             "gives some) or else months (months available, YYYY-MM). If record_signal refuses, fix or drop "
             "that lead. 4) call finish when you are done (even with no lead).\n"
@@ -271,6 +277,7 @@ class SignalReader:
             "record_signal": ({"description": "Save a lead (checked by the system).",
                                "parameters": {"type": "object", "properties": {
                                    "origin": {"type": "string"}, "destination": {"type": "string"},
+                                   "country": {"type": "string", "description": "country or province of the destination"},
                                    "price": {"type": "integer"}, "airline": {"type": "string"},
                                    "published": {"type": "string"}, "article": {"type": "string"},
                                    "date_pairs": {"type": "array", "items": {"type": "object", "properties": {

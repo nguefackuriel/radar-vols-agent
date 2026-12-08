@@ -113,9 +113,12 @@ def build(ctx: Ctx):
         rows = state.get("explore_rows", [])
         hints = {r.city: r.region_page.replace("%20", " ") for r in rows if r.region_page != "anywhere"}
         g = geo.resolve([r.city for r in rows], hints)
-        sig_geo = geo.resolve([x.destination for x in state.get("signals", [])], source="llm-signal")
+        by_place = geo.resolve([x.place for x in state.get("signals", [])], source="llm-signal")
+        sig_geo = {}
         for x in state.get("signals", []):              # deal sites write "Valencia", Google shows "Valence"
-            info = sig_geo.get(x.destination)
+            info = by_place.get(x.place)
+            if info:
+                sig_geo[x.destination] = info
             fr = geo.name_for(info["iata"]) if info else None
             if fr and fr != x.destination:
                 sig_geo[fr] = info

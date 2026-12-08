@@ -239,3 +239,14 @@ def test_context_stays_under_budget_when_many_pages_are_open():
         assert sum(map(len, pages)) <= CONTEXT_CHARS
     last = [m["content"] for m in fake.requests[-1]["messages"] if m["role"] == "tool"]
     assert "montreal-lisbon-459" in last[0]                       # home page kept
+
+
+def test_lead_keeps_country_to_find_the_right_airport():
+    """'Sydney' on Flytrippers Montreal is Sydney, Nouvelle-Écosse (YQY), not Sydney, Australia."""
+    r = SignalReader(llm=None, today=date(2026, 12, 8), http=object())
+    art = "https://flytrippers.com/fr/deals/vol-pas-cher-montreal-a-sydney-nouvelle-ecosse/"
+    r.texts = {art: "Sydney, Nouvelle-Écosse 474 $ Janvier à Avril"}
+    site = {"source": "Flytrippers", "origin": "YUL", "url": "https://flytrippers.com/fr/aubaines-vols/montreal/"}
+    ok, err = r._check({"origin": "YUL", "destination": "Sydney", "country": "Nouvelle-Écosse", "price": 474,
+                        "published": "2026-12-08", "article": art, "months": ["2027-02"]}, site)
+    assert not err and ok.place == "Sydney, Nouvelle-Écosse"

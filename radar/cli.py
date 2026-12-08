@@ -124,7 +124,7 @@ def cmd_signals(a, s: Settings) -> int:
             sigs = reader.read_site(site)
             print(f"\n{site['source']}: {len(sigs)} leads in {time.time() - t0:.0f} s")
             for x in sigs:
-                print(f"  {x.origin} -> {x.destination}: {x.price} $, {x.airline or '?'}, published {x.published}, "
+                print(f"  {x.origin} -> {x.place}: {x.price} $, {x.airline or '?'}, published {x.published}, "
                       f"dates {x.pairs}")
     return 0
 
