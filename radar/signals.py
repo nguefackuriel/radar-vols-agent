@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import re
+import warnings
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from urllib.parse import urljoin, urlparse
@@ -69,7 +70,9 @@ DEALISH = re.compile(r"deal|aubaine|vol-|flight|roundtrip|aller-retour|round-tri
 
 def html_to_page(url: str, html: str) -> dict:
     """Page text, the lines that hold a price, and the links (deal-looking links first)."""
-    soup = BeautifulSoup(html, "html.parser")
+    with warnings.catch_warnings():                    # sitemaps and feeds are XML: parsed as text anyway
+        warnings.simplefilter("ignore")
+        soup = BeautifulSoup(html, "html.parser")
     for t in soup(["script", "style", "noscript", "svg", "header", "footer", "nav", "form"]):
         t.decompose()
     links, seen = [], set()
@@ -231,14 +234,15 @@ class SignalReader:
         def record(**sig):
             key = (str(sig.get("origin")), str(sig.get("destination")), str(sig.get("price")), str(sig.get("article")))
             if key in refused:
-                err = "already refused for the same lead: drop it and go on, or call finish"
-            else:
-                s, err = self._check(sig, site)
+                # the same lead again: count it; normal refusals (old article, missing dates) do not stop
+                # the agent, since it can fix them on the next step
+                streak[0] += 1
+                if streak[0] >= 4:
+                    raise AgentStop(found, "the same refused leads sent again and again")
+                return {"refused": "already refused for the same lead: drop it and go on, or call finish"}
+            s, err = self._check(sig, site)
             if err:
                 refused.add(key)
-                streak[0] += 1
-                if streak[0] >= 6:                      # the model keeps sending leads that fail the checks
-                    raise AgentStop(found, "6 refused leads in a row")
                 return {"refused": err}
             streak[0] = 0
             found.append(s)

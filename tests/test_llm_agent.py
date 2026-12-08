@@ -199,7 +199,7 @@ def test_agent_stops_after_repeated_refusals():
     llm, fake = make_llm(script)
     reader = SignalReader(llm, date(2026, 12, 8), http=site_client())
     sigs = reader.read_site({"source": "YULdeals", "origin": "YUL", "url": "https://www.yuldeals.com/"})
-    assert sigs == [] and len(fake.requests) == 7               # 1 page + 6 refusals, then stop
+    assert sigs == [] and len(fake.requests) == 6               # 1 page, 1 refusal, 4 repeats, then stop
     notes = [m["content"] for m in fake.requests[-1]["messages"] if m["role"] == "tool"]
     assert "already refused" in notes[-1]
 
