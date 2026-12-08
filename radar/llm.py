@@ -102,23 +102,27 @@ class LLM:
     # ------------------------------------------------------------ tool-calling agent
     def run_tools(self, messages: list[dict], tools: dict[str, tuple[dict, Callable[..., Any]]],
                   purpose: str, stop_tool: str, max_steps: int = 14, temperature: float = 0.0,
-                  compact: str | None = None, keep: int = 1) -> Any:
+                  compact: str | None = None, keep: int = 1, keep_first: bool = False) -> Any:
         """ReAct loop: the model calls tools until it calls `stop_tool`, whose result is returned.
 
         `compact`: name of a bulky tool (page reading). Only its last `keep` results stay
-        in full in the context; older ones are replaced by a short note.
+        in full in the context; older ones are replaced by a short note. With `keep_first`,
+        the first result (for example the home page that lists the articles) is never removed.
+        Each step is logged on one line, so the agent's path can be read in the run log.
         """
         if not self.ready():
             return None
         specs = [{"type": "function", "function": {"name": n, **spec}} for n, (spec, _) in tools.items()]
         msgs = list(messages)
         big: list[int] = []
+        idle = 0
         for step in range(max_steps):
-            for i in big[:-keep] if keep else big:
+            removable = big[1:] if keep_first else big
+            for i in (removable[:-keep] if keep else removable):
                 msgs[i]["content"] = "[page already read: content removed from context, useful facts already saved]"
             t0 = time.time()
             try:
-                extra = {"tool_choice": "auto"} if self.backend == "vllm" else {}   # Ollama : choix implicite
+                extra = {"tool_choice": "auto"} if self.backend == "vllm" else {}   # Ollama: implicit choice
                 r = self.client.chat.completions.create(
                     model=self.model, messages=msgs, tools=specs, temperature=temperature, top_p=0.8,
                     max_tokens=4096, **extra, **self.opts)
@@ -136,8 +140,14 @@ class LLM:
                                       for c in calls]
             msgs.append(turn)
             if not calls:
+                idle += 1
+                log.info("agent %s step %d: no tool call, text: %s", purpose, step, _short(m.content, 200))
+                if idle >= 3:
+                    log.warning("agent %s: the model stopped calling tools", purpose)
+                    return None
                 msgs.append({"role": "user", "content": f"Keep using the tools, then finish with {stop_tool}."})
                 continue
+            idle = 0
             for c in calls:
                 name = c.function.name
                 try:
@@ -150,7 +160,9 @@ class LLM:
                     try:
                         result = tools[name][1](**args)
                     except TypeError as e:
-                        result = {"erreur": f"arguments invalides : {e}"}
+                        result = {"error": f"bad arguments: {e}"}
+                log.info("agent %s step %d: %s(%s) -> %s", purpose, step, name,
+                         _short(json.dumps(args, ensure_ascii=False), 140), _short(_preview(result), 160))
                 if name == stop_tool and args is not None:
                     return result
                 if name == compact:
@@ -159,6 +171,20 @@ class LLM:
                              "content": result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)})
         log.warning("agent %s: step limit reached", purpose)
         return None
+
+
+def _short(text, n: int) -> str:
+    t = " ".join(str(text or "").split())
+    return t if len(t) <= n else t[:n - 3] + "..."
+
+
+def _preview(result) -> str:
+    """Short view of a tool result for the log (page text is not printed)."""
+    if isinstance(result, dict) and "texte" in result:
+        return f"page {result.get('url', '')} ({len(result.get('texte', ''))} chars, {len(result.get('liens', []))} links)"
+    if isinstance(result, list):
+        return f"{len(result)} items"
+    return json.dumps(result, ensure_ascii=False) if not isinstance(result, str) else result
 
 
 def _strip_fences(text: str) -> str:

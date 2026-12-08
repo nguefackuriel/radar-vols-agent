@@ -127,8 +127,13 @@ def build(ctx: Ctx):
         res = []
         for c in state.get("flight_cands", []):
             r = verify_flight(ctx.browser, c)
-            log.info("flight %s %s->%s %s: %s", c.kind, c.origin, c.dest, c.depart,
-                     r.numbers if r.numbers else (r.error or (r.check.trend[:60] if r.check else "?")))
+            if r.numbers:
+                note = f"{r.numbers} (price from {r.check.price_source})"
+            elif r.error:
+                note = r.error
+            else:
+                note = f"not confirmed: {r.check.trend[:70] if r.check.trend else 'no trend sentence on the page'}"
+            log.info("flight %s %s->%s %s: %s", c.kind, c.origin, c.dest, c.depart, note)
             res.append(r)
         return {"flight_results": res}
 

@@ -108,6 +108,27 @@ def _recheck(s: Settings, r: dict) -> dict:
     return {"lines": lines, "confirmed": ok, "checked": len(lines)}
 
 
+# ------------------------------------------------------------------ signals
+def cmd_signals(a, s: Settings) -> int:
+    """Run only the deal-site agent (one site or all) and print the leads it found."""
+    from .browser import Browser
+    from .signals import SignalReader
+    store = Store(s.db_path)
+    llm = _llm(s, store)
+    with Browser(s) as b:
+        reader = SignalReader(llm, local_today(utc_now()), b)
+        sites = [x for x in C.SIGNAL_SITES if not a.site or x["source"].lower() == a.site.lower()]
+        for site in sites:
+            t0 = time.time()
+            reader.texts, reader.fetches = {}, 0
+            sigs = reader.read_site(site)
+            print(f"\n{site['source']}: {len(sigs)} leads in {time.time() - t0:.0f} s")
+            for x in sigs:
+                print(f"  {x.origin} -> {x.destination}: {x.price} $, {x.airline or '?'}, published {x.published}, "
+                      f"dates {x.pairs}")
+    return 0
+
+
 # ------------------------------------------------------------------ doctor
 def cmd_doctor(a, s: Settings) -> int:
     import httpx
@@ -217,6 +238,8 @@ def main(argv=None) -> int:
     r.add_argument("--quick", action="store_true", help="quick test (2 Explorer pages, 2 cities)")
     r.add_argument("--no-llm", action="store_true", help="no model (place cache only, no deal-site leads)")
     sub.add_parser("sync", help="import the state published by the production agent")
+    g = sub.add_parser("signals", help="run only the deal-site agent and print its leads")
+    g.add_argument("--site", help="YULdeals, YOWdeals or Flytrippers (default: all three)")
     c = sub.add_parser("compare", help="shadow mode report")
     c.add_argument("--date")
     c.add_argument("--reference", help="production data.json (downloaded if not given)")
@@ -233,7 +256,8 @@ def main(argv=None) -> int:
         logging.getLogger(name).setLevel(logging.WARNING)
     s = Settings()
     s.data_dir.mkdir(parents=True, exist_ok=True)
-    return {"run": cmd_run, "sync": cmd_sync, "compare": cmd_compare, "doctor": cmd_doctor}[a.cmd](a, s)
+    return {"run": cmd_run, "sync": cmd_sync, "compare": cmd_compare, "doctor": cmd_doctor,
+            "signals": cmd_signals}[a.cmd](a, s)
 
 
 if __name__ == "__main__":

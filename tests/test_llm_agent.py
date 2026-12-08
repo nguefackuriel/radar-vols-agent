@@ -100,9 +100,11 @@ def test_signal_agent_loop_with_self_correction_and_compaction():
     # the validator refusal (made-up price) goes back to the model
     refusal = [m for m in fake.requests[3]["messages"] if m["role"] == "tool"][-1]["content"]
     assert "399" in refusal and "is not in any page read" in refusal
-    # compaction: the home page is out of the context once the article is read
+    # compaction: the home page (list of articles) always stays; older article pages are removed
     tool_msgs = [m["content"] for m in fake.requests[2]["messages"] if m["role"] == "tool"]
-    assert tool_msgs[0].startswith("[page already read") and "Air Transat" in tool_msgs[1]
+    assert "montreal-lisbon-459" in tool_msgs[0] and "Air Transat" in tool_msgs[1]
+    tool_msgs = [m["content"] for m in fake.requests[5]["messages"] if m["role"] == "tool"]
+    assert "montreal-lisbon-459" in tool_msgs[0] and tool_msgs[1].startswith("[page already read")
     # domain not allowed
     last = [m for m in fake.requests[5]["messages"] if m["role"] == "tool"][-1]["content"]
     assert "domain not allowed" in last
@@ -119,3 +121,14 @@ def test_ollama_backend_request_format():
         "value": {"type": "integer"}}}}, lambda value: value)}
     assert llm.run_tools([{"role": "user", "content": "1+2"}], tools, "t", "answer") == 3
     assert "tool_choice" not in fake.requests[1] and fake.requests[1]["reasoning_effort"] == "none"
+
+
+def test_signal_agent_cannot_loop_on_pages():
+    """A model that keeps reading the home page gets a short note and stops at the step limit."""
+    script = [{"tool": "fetch_page", "args": {"url": "https://www.yuldeals.com/"}}] * 40
+    llm, fake = make_llm(script)
+    reader = SignalReader(llm, date(2026, 12, 8), http=site_client())
+    sigs = reader.read_site({"source": "YULdeals", "origin": "YUL", "url": "https://www.yuldeals.com/"})
+    assert sigs == [] and len(fake.requests) == 30
+    last = [m for m in fake.requests[-1]["messages"] if m["role"] == "tool"][-1]["content"]
+    assert "home page already shown above" in last           # no new copy of the page each time

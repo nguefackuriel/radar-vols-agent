@@ -27,7 +27,7 @@ log = logging.getLogger("radar.signals")
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
 PAGE_CHARS = 7000
-MAX_FETCHES = 8
+MAX_FETCHES = 10
 
 
 @dataclass
@@ -77,12 +77,16 @@ class SignalReader:
         self.http = http or httpx.Client(timeout=30, follow_redirects=True,
                                          headers={"User-Agent": UA, "Accept-Language": "fr-CA,fr;q=0.9,en;q=0.7"})
         self.texts: dict[str, str] = {}
+        self.fetches = 0
 
     # ------------------------------------------------------------ outils
     def fetch(self, url: str) -> dict:
         if not allowed(url):
             return {"error": "domain not allowed"}
-        if len(self.texts) >= MAX_FETCHES:
+        if self.texts and url.rstrip("/") == next(iter(self.texts)).rstrip("/"):
+            return {"note": "home page already shown above (it stays in the context): open an article or call finish"}
+        self.fetches += 1
+        if self.fetches > MAX_FETCHES:
             return {"error": "page limit reached: save what you have and finish"}
         page = None
         try:
@@ -188,13 +192,14 @@ class SignalReader:
                 {"role": "user", "content": f"Site: {site['source']} ({site['url']}), departures from "
                                             f"{ORIGIN_CITY[site['origin']]}. Start with fetch_page({site['url']})."}]
         res = self.llm.run_tools(msgs, tools, purpose=f"signals:{site['source']}", stop_tool="finish",
-                                 max_steps=24, compact="fetch_page", keep=1)
+                                 max_steps=30, compact="fetch_page", keep=1, keep_first=True)
         return res if isinstance(res, list) else found
 
     def read_all(self) -> tuple[list[Signal], list[str]]:
         out, problems = [], []
         for site in SIGNAL_SITES:
             self.texts = {}
+            self.fetches = 0
             try:
                 sigs = self.read_site(site)
             except Exception as e:
