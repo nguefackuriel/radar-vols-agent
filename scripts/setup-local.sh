@@ -41,6 +41,8 @@ pip_install() {
   return 1
 }
 sudo -n true 2>/dev/null || sudo -v
+stop_stale_ollama
+trap stop_ollama EXIT          # never leave a server running if the setup stops
 
 log "1/6 system packages (Xvfb, zstd, fonts)"
 retry sudo apt-get update -qq
@@ -57,7 +59,7 @@ pip_install -e ".[dev]"
 
 log "3/6 Chromium and its libraries"
 retry "$VENV/bin/playwright" install chromium
-retry sudo "$VENV/bin/playwright" install-deps chromium >/dev/null
+retry sudo DEBIAN_FRONTEND=noninteractive "$VENV/bin/playwright" install-deps chromium >/dev/null 2>&1
 
 log "4/6 Ollama in ~/.local"
 if [ ! -x "$OLLAMA_BIN" ] || [ "${UPDATE_OLLAMA:-0}" = 1 ]; then
@@ -65,13 +67,13 @@ if [ ! -x "$OLLAMA_BIN" ] || [ "${UPDATE_OLLAMA:-0}" = 1 ]; then
   # saved to a file first, so a cut download resumes where it stopped (-C -)
   ARCHIVE=data/downloads/ollama-linux-amd64.tar.zst
   if ! { [ -f "$ARCHIVE" ] && zstd -tq "$ARCHIVE" 2>/dev/null; }; then
-    retry curl -fL --retry 5 --retry-all-errors -C - -o "$ARCHIVE" \
+    retry curl -fsSL --retry 5 --retry-all-errors -C - -o "$ARCHIVE" \
       https://ollama.com/download/ollama-linux-amd64.tar.zst
   fi
   zstd -dc "$ARCHIVE" | tar x -C "$HOME/.local"
   rm -f "$ARCHIVE"
 fi
-"$OLLAMA_BIN" --version 2>/dev/null | tail -1
+"$OLLAMA_BIN" --version 2>&1 | grep -o 'version is .*' | tail -1
 
 log "5/6 model $MODEL (~18 GB on first download)"
 start_ollama
@@ -87,6 +89,7 @@ set_env LLM_BASE_URL "http://$OLLAMA_HOST/v1"
 set_env LLM_SERVED_NAME "$NAME"
 set_env RADAR_DATA_DIR ./data
 set_env RADAR_REPORTS_DIR ./data/reports
+set_env OLLAMA_MODELS "$OLLAMA_MODELS"
 stop_ollama
 
 log "✔ setup done. Next step: bash scripts/doctor-local.sh"

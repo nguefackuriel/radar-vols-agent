@@ -5,7 +5,9 @@ set -uo pipefail
 MODE="${1:-${RADAR_MODE:-shadow}}"; shift || true
 LOG="data/logs/$(date +%F)-run.log"
 {
+  trap stop_ollama EXIT        # never leave a server running if the run stops
   log "=== start ($MODE)"
+  stop_stale_ollama
   ensure_system_deps && start_ollama && radar run --mode "$MODE" "$@"
   code=$?
   [ "${STOP_LLM_AFTER_RUN:-1}" = 1 ] && stop_ollama

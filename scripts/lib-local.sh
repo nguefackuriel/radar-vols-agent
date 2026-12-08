@@ -6,14 +6,24 @@ cd "$ROOT"
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"; load_env .env
 OLLAMA_BIN="$HOME/.local/bin/ollama"
 export OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11434}"
-export OLLAMA_MODELS="${OLLAMA_MODELS:-$HOME/.ollama/models}"
-export OLLAMA_KEEP_ALIVE="${OLLAMA_KEEP_ALIVE:-10m}"
-export OLLAMA_CONTEXT_LENGTH="${OLLAMA_CONTEXT_LENGTH:-32768}"
-export CUDA_VISIBLE_DEVICES="${GPU_ID:-0}"
 VENV="$ROOT/.venv"
 mkdir -p data/logs
 
 log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*"; }
+
+writable_dir() { mkdir -p "$1" 2>/dev/null && touch "$1/.radar-write-test" 2>/dev/null && rm -f "$1/.radar-write-test"; }
+
+# Model folder: ~/.ollama/models if we can write there, else data/ollama-models in this repo
+# (on some lab servers ~/.ollama belongs to root or points to a shared read-only folder).
+if [ -z "${OLLAMA_MODELS:-}" ]; then
+  OLLAMA_MODELS="$HOME/.ollama/models"
+  writable_dir "$OLLAMA_MODELS" || OLLAMA_MODELS="$ROOT/data/ollama-models"
+fi
+writable_dir "$OLLAMA_MODELS" || { log "✘ cannot write to $OLLAMA_MODELS: set OLLAMA_MODELS in .env"; }
+export OLLAMA_MODELS
+export OLLAMA_KEEP_ALIVE="${OLLAMA_KEEP_ALIVE:-10m}"
+export OLLAMA_CONTEXT_LENGTH="${OLLAMA_CONTEXT_LENGTH:-32768}"
+export CUDA_VISIBLE_DEVICES="${GPU_ID:-0}"
 
 chromium_path() { ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort | tail -1; }
 
@@ -28,14 +38,24 @@ ensure_system_deps() {
   log "system packages missing (container restarted?): installing with sudo"
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth zstd fonts-noto-core fonts-noto-color-emoji >/dev/null
-  [ -x "$VENV/bin/playwright" ] && sudo "$VENV/bin/playwright" install-deps chromium >/dev/null
+  [ -x "$VENV/bin/playwright" ] && sudo DEBIAN_FRONTEND=noninteractive "$VENV/bin/playwright" install-deps chromium >/dev/null 2>&1
   system_deps_ok || { log "✘ system packages still missing"; return 1; }
 }
 
 ollama_up() { curl -fsS "http://$OLLAMA_HOST/api/version" >/dev/null 2>&1; }
 
+# An Ollama server left by an earlier run of these scripts: stop it so the new settings apply.
+stop_stale_ollama() {
+  if [ -f data/ollama.pid ] && kill -0 "$(cat data/ollama.pid)" 2>/dev/null; then
+    kill "$(cat data/ollama.pid)" 2>/dev/null && log "old Ollama server stopped"
+    sleep 2
+  fi
+  rm -f data/ollama.pid
+}
+
 start_ollama() {
   if ollama_up; then STARTED_OLLAMA=0; return 0; fi
+  log "models folder: $OLLAMA_MODELS"
   log "starting Ollama ($OLLAMA_HOST, GPU $CUDA_VISIBLE_DEVICES)"
   nohup "$OLLAMA_BIN" serve >>data/logs/ollama.log 2>&1 &
   echo $! > data/ollama.pid
