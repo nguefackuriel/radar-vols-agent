@@ -223,7 +223,8 @@ def main(argv=None) -> int:
     load_dotenv(Path(".env"))
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname).1s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    for name in ("httpx", "httpx2", "httpcore", "openai"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     s = Settings()
     s.data_dir.mkdir(parents=True, exist_ok=True)
     return {"run": cmd_run, "sync": cmd_sync, "compare": cmd_compare, "doctor": cmd_doctor}[a.cmd](a, s)

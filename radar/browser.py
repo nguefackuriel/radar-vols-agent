@@ -7,6 +7,7 @@ so the browser is shown by default (BROWSER_HEADLESS=0), inside xvfb-run.
 from __future__ import annotations
 
 import logging
+import os
 import random
 import time
 from functools import lru_cache
@@ -42,7 +43,8 @@ class Browser:
             extra_http_headers={"Accept-Language": "fr-CA,fr;q=0.9,en;q=0.6"},
             # --disable-dev-shm-usage: /dev/shm is often tiny in containers (Jupyter, Docker)
             args=["--lang=fr-CA", "--disable-blink-features=AutomationControlled", "--no-first-run",
-                  "--disable-dev-shm-usage"],
+                  "--disable-dev-shm-usage", "--disable-crash-reporter"],
+            env=self._env(),
         )
         if self.s.proxy:
             kw["proxy"] = {"server": self.s.proxy}
@@ -53,6 +55,20 @@ class Browser:
         self.page = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
         self.page.set_default_timeout(60_000)
         return self
+
+    def _env(self) -> dict:
+        """Chrome writes crash reports and caches under ~/.config and ~/.cache, whatever the profile.
+        On some lab servers these folders belong to another account and Chrome stops at once
+        ("chrome_crashpad_handler: --database is required", SIGTRAP). So Chrome gets its own
+        writable folders inside the data folder."""
+        base = self.s.data_dir / "chrome-home"
+        env = dict(os.environ)
+        for key, sub in (("HOME", ""), ("XDG_CONFIG_HOME", ".config"), ("XDG_CACHE_HOME", ".cache"),
+                         ("XDG_DATA_HOME", ".local/share")):
+            path = (base / sub).resolve()
+            path.mkdir(parents=True, exist_ok=True)
+            env[key] = str(path)
+        return env
 
     def __exit__(self, *exc):
         try:

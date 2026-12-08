@@ -48,6 +48,8 @@ class LLM:
                 r = self.http.get(f"{self.base_url}/models")
                 if r.status_code == 200 and r.json().get("data"):
                     names = [m["id"] for m in r.json()["data"]]
+                    if self.model not in names and f"{self.model}:latest" in names:
+                        self.model = f"{self.model}:latest"          # Ollama adds a :latest tag
                     if self.model not in names:
                         log.warning("model %s not found, using %s", self.model, names[0])
                         self.model = names[0]

@@ -41,6 +41,12 @@ for t in python3 git curl; do
 done
 command -v Xvfb >/dev/null && ok "Xvfb: present" || inf "Xvfb: missing (setup-local.sh installs it)"
 
+for d in "$HOME/.config" "$HOME/.cache" "$HOME/.ollama"; do
+  if [ ! -e "$d" ]; then inf "$d: missing (will be created)"
+  elif [ -w "$d" ]; then ok "$d: writable"
+  else no "$d: not writable (owner: $(stat -c %U "$d")); the scripts use folders inside data/ instead"; fi
+done
+
 echo "== Resources"
 inf "memory: $(free -g 2>/dev/null | awk '/Mem:/{print $2" GB total, "$7" GB available"}')"
 for d in "$HOME" /var/lib /; do inf "disk $d: $(df -h "$d" 2>/dev/null | awk 'NR==2{print $4" free of "$2}')"; done
