@@ -84,3 +84,27 @@ def test_hotel_scan_js(page):
     assert [(r.name, r.price, r.pct, r.rating, r.reviews) for r in s.rows] == [
         ("A Banff Boutique Inn", 117, 49, 4.7, "230"), ("Banff Inn", 125, 38, 4.1, "1,0 k")]
     assert s.rows[0].url == "https://www.google.com/travel/search?q=x&ts=1"
+
+
+def test_itinerary_price_fallback(page):
+    """Page with no "à partir de ... $CA" line: the price comes from the lowest itinerary."""
+    from radar.flights import add_itinerary_price
+    from radar.parsers import parse_flight_check
+
+    labels = ["À partir de 1 115 dollars canadiens aller-retour (prix total). Vol avec Air Canada, 1 escale.",
+              "À partir de 457 dollars canadiens aller-retour (prix total). Vol avec United, 1 escale.",
+              "Sélectionner le vol"]
+    page.set_content("<title>Burlington vers Austin | Google Flights</title><body>"
+                     "<div>Le prix des vols est actuellement bas : ils coûtent 104 $CA de moins que "
+                     "le prix habituel pour votre recherche</div>"
+                     + "".join(f"<div aria-label=\"{l}\">x</div>" for l in labels) + "</body>")
+
+    class B:
+        def eval(self, script):
+            from radar.browser import load_js, wrap
+            return str(page.evaluate(wrap(load_js(script))))
+
+    fc = parse_flight_check(page.evaluate(wrap(load_js("flight_check"))))
+    assert fc.price is None and fc.trend
+    add_itinerary_price(B(), fc)
+    assert fc.price == 457 and fc.price_source == "itineraries" and fc.numbers() == (457, 561, 104, 19)

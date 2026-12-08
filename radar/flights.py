@@ -142,8 +142,24 @@ def check_flight(browser, url: str, origin: str) -> FlightCheck | None:
             fc = None
             continue
         if fc.trend and title_matches_origin(fc.title, ORIGIN_CITY[origin]):
+            add_itinerary_price(browser, fc)
             return fc
     return fc
+
+
+def add_itinerary_price(browser, fc: FlightCheck) -> None:
+    """If the page has no "à partir de ... $CA" line (Google changes its layout from one machine
+    to another), take the lowest price among the itineraries listed on the same page."""
+    if fc.price or not hasattr(browser, "eval"):
+        return
+    try:
+        prices = [int(p) for p in browser.eval("flight_prices").split(",") if p.isdigit()]
+    except Exception as e:
+        log.warning("itinerary prices: %s", e)
+        return
+    if prices:
+        fc.price = min(prices)
+        fc.price_source = "itineraries"
 
 
 def verify_flight(browser, cand: FlightCandidate) -> FlightResult:

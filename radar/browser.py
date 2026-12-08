@@ -110,6 +110,19 @@ class Browser:
         time.sleep(self.s.pause_s + random.random())
         return str(out or "")
 
+    def eval(self, script: str) -> str:
+        """Run one of the radar/js scripts on the page that is already open."""
+        return str(self.page.evaluate(wrap(load_js(script))) or "")
+
+    def save_debug(self, name: str) -> str:
+        """Save the text and a screenshot of the open page to data/debug/ (to see what Google shows)."""
+        d = self.s.data_dir / "debug"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{name}.txt").write_text(f"{self.page.url}\n\n{self.page.evaluate('document.body.innerText')}",
+                                       encoding="utf-8")
+        self.page.screenshot(path=str(d / f"{name}.png"), full_page=True)
+        return str(d / f"{name}.txt")
+
     def text(self, url: str, limit: int = 60_000) -> str:
         """Visible text of a page (fallback for deal sites that refuse plain requests)."""
         self.goto(url)

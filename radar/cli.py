@@ -153,9 +153,15 @@ def cmd_doctor(a, s: Settings) -> int:
 
         def gf():
             dep = today + timedelta(days=40)
+            from .flights import add_itinerary_price
             fc = parse_flight_check(b.run(flights_url("YUL", "LIS", dep.isoformat(),
                                                       (dep + timedelta(days=7)).isoformat()), "flight_check"))
-            return bool(fc.price), f"'{fc.title}', price {fc.price}, trend '{fc.trend[:70]}'"
+            add_itinerary_price(b, fc)
+            info = (f"'{fc.title}', price {fc.price} (from {fc.price_source}), "
+                    f"{fc.below_usual} $CA below usual, numbers {fc.numbers()}")
+            if not fc.price or not fc.trend or fc.price_source != "page":
+                info += f"; page saved to {b.save_debug('flight_check')} (and .png)"
+            return bool(fc.price), info
         check("Google Flights (flight check)", gf)
 
         def gh():

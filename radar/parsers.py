@@ -62,6 +62,7 @@ class FlightCheck:
     level: str = ""                  # bas | habituel | eleve | ""
     airline: str = ""
     stops: int | None = None
+    price_source: str = "page"       # page ("à partir de ... $CA") or itineraries (lowest listed price)
 
     @property
     def confirmed(self) -> bool:
