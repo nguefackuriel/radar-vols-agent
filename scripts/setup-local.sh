@@ -21,6 +21,25 @@ retry() {
   log "✘ still failing after 5 attempts: $*"; return 1
 }
 PIP_OPTS=(--retries 10 --timeout 60 --progress-bar off)
+
+# The same pip error at every try usually means a broken file in the pip cache:
+# after a first failure, pip runs without its cache; if it still fails, print details.
+pip_install() {
+  local n
+  "$VENV/bin/pip" install -q "${PIP_OPTS[@]}" "$@" && return 0
+  for n in 1 2 3; do
+    log "pip failed: trying again without the pip cache (attempt $n)"
+    "$VENV/bin/pip" install -q --no-cache-dir "${PIP_OPTS[@]}" "$@" && return 0
+    sleep $((n * 10))
+  done
+  log "✘ pip still failing. Details to share:"
+  local hide='s#//[^/@ ]*@#//***@#g'       # never print a password found in a URL
+  "$VENV/bin/pip" config list 2>/dev/null | sed "$hide; s/^/    pip config: /"
+  env | grep -iE '^(pip_|https?_proxy|no_proxy)' | sed "$hide; s/^/    env: /"
+  "$VENV/bin/pip" install --no-cache-dir "${PIP_OPTS[@]}" -v "$@" 2>&1 \
+    | grep -E "Looking in|Collecting|Downloading|Obtaining|ERROR|Error" | tail -20 | sed "$hide; s/^/    /"
+  return 1
+}
 sudo -n true 2>/dev/null || sudo -v
 
 log "1/6 system packages (Xvfb, zstd, fonts)"
@@ -33,8 +52,8 @@ PY="${PYTHON:-python3}"
 log "2/6 Python environment ($("$PY" --version), $(command -v "$PY"))"
 [ -d "$VENV" ] || "$PY" -m venv "$VENV"
 export PYTHONWARNINGS=ignore
-retry "$VENV/bin/pip" install -q "${PIP_OPTS[@]}" --upgrade pip
-retry "$VENV/bin/pip" install -q "${PIP_OPTS[@]}" -e ".[dev]"
+pip_install --upgrade pip
+pip_install -e ".[dev]"
 
 log "3/6 Chromium and its libraries"
 retry "$VENV/bin/playwright" install chromium
