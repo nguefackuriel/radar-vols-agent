@@ -48,7 +48,14 @@ def allowed(url: str) -> bool:
     return any(host == d or host.endswith("." + d) for d in SIGNAL_DOMAINS)
 
 
-PRICE = re.compile(r"\d[\d\s\u00a0\u202f]*\s?\$|\$\s?\d")
+PRICE = re.compile(r"\d[\d\s\u00a0\u202f]*\s?(?<!US)\$|(?<!US)\$\s?\d")
+# points deals (Flytrippers /deals-points/: "60k + 90$ taxes") and US-dollar prices are not cash CAD deals
+NOT_CASH = re.compile(r"/deals-points/|\btaxes\b|US\$|€|£", re.I)
+
+
+def deal_links(page: dict) -> int:
+    """Links that look like a cash deal with a price (used to pick the plain or rendered page)."""
+    return sum(1 for l in page["links"] if PRICE.search(l["title"]) and DEALISH.search(l["title"] + " " + l["url"]))
 DEALISH = re.compile(r"deal|aubaine|vol-|flight|roundtrip|aller-retour|round-trip", re.I)
 
 
@@ -61,13 +68,16 @@ def html_to_page(url: str, html: str) -> dict:
     for a in soup.find_all("a", href=True):
         href = urljoin(url, a["href"]).split("#")[0]
         text = " ".join(a.get_text(" ").split())
-        if allowed(href) and href.rstrip("/") != url.rstrip("/") and len(text) > 15 and href not in seen:
+        if (allowed(href) and href.rstrip("/") != url.rstrip("/") and len(text) > 15 and href not in seen
+                and not NOT_CASH.search(href + " " + text)):
             seen.add(href)
             score = 2 * bool(PRICE.search(text)) + bool(DEALISH.search(text + " " + href))
             links.append((-score, len(links), {"title": text[:140], "url": href}))
     links = [x[2] for x in sorted(links)][:60]
     lines = [l.strip() for l in soup.get_text("\n").splitlines() if l.strip()]
-    price_lines = [l[:200] for l in lines if PRICE.search(l)][:60]
+    # lines with a price and some words (a bare "389$" line says nothing), cash CAD only
+    price_lines = [l[:200] for l in lines
+                   if PRICE.search(l) and not NOT_CASH.search(l) and len(re.findall(r"[^\W\d_]", l)) >= 6][:60]
     return {"url": url, "text": "\n".join(lines), "links": links, "price_lines": price_lines}
 
 
@@ -127,11 +137,16 @@ class SignalReader:
         if self.fetches > MAX_FETCHES:
             return {"error": "page limit reached: save what you have and finish"}
         page = self._get_static(url)
-        # few prices in the plain HTML: the list is probably built by JavaScript, so render the page
-        if page is None or len(page["text"]) < 500 or len(page["price_lines"]) < 3:
+        # The home page is always rendered too: deal lists are often built by JavaScript for the
+        # chosen city (Flytrippers: the plain HTML shows world deals in US$, the rendered page the
+        # Montreal deals in CAD). Other pages are rendered only when the plain HTML has few prices.
+        first = not self.texts
+        if first or page is None or len(page["text"]) < 500 or len(page["price_lines"]) < 3:
             try:
                 rendered = self._get_rendered(url)
-                if rendered and (page is None or len(rendered["price_lines"]) > len(page["price_lines"])):
+                if rendered and (page is None or deal_links(rendered) > deal_links(page)
+                                 or (deal_links(rendered) == deal_links(page)
+                                     and len(rendered["price_lines"]) > len(page["price_lines"]))):
                     page = rendered
             except Exception as e:
                 if page is None:
@@ -237,7 +252,10 @@ class SignalReader:
             "links first). If the home page itself lists deals with their price and date, you can save them with "
             "article = the home page URL. Turn relative dates ('il y a 2 jours', '2 days ago') into YYYY-MM-DD "
             "with today's date. The departure city is part of the deal: a Québec deal has origin YQB, an Ottawa "
-            "deal YOW. Copy prices exactly as written on the page."
+            "deal YOW. Copy prices exactly as written on the page. Skip prices in US$, €, £ and points deals "
+            "(\"60k + 90$ taxes\"). A link title often holds the whole deal (city, months, date, price): use it "
+            "to pick deals, then open the deal page for the exact dates. Skip deals marked expired (\"expiré\", "
+            "\"expired\")."
         )
         tools = {
             "fetch_page": ({"description": "Read a page of the deal site (text and links).",

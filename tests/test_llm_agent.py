@@ -202,3 +202,22 @@ def test_agent_stops_after_repeated_refusals():
     assert sigs == [] and len(fake.requests) == 7               # 1 page + 6 refusals, then stop
     notes = [m["content"] for m in fake.requests[-1]["messages"] if m["role"] == "tool"]
     assert "already refused" in notes[-1]
+
+
+def test_flytrippers_plain_vs_rendered_home():
+    """Plain HTML: world deals in US$ and points deals. Rendered: Montreal deals in CAD, which win."""
+    from radar.signals import deal_links, html_to_page
+    plain = html_to_page("https://flytrippers.com/fr/?city=MTL", (
+        '<a href="/fr/deals/vol-pas-cher-quebec-a-st-martin-saint-martin/">Quebec → St-Martin, Saint-Martin Janvier '
+        '8 décembre 2026 278 US$ ou 27 800 points simples</a>'
+        '<a href="/fr/deals-points/vol-pas-cher-montreal-a-zurich-suisse/">Zurich Suisse ⇆ Montréal 60k + 90$ taxes</a>'
+        '<p>Promotion de référencement Chexy: Boni extrêmement généreux de 1150$</p><p>905$</p>'))
+    rendered = html_to_page("https://flytrippers.com/fr/?city=MTL", (
+        '<a href="/fr/deals/vol-pas-cher-montreal-a-lisbonne-portugal/">Lisbonne, Portugal Janvier à Février '
+        '8 décembre 2026 531 $ ou 53 100 points simples</a>'
+        '<a href="/fr/deals/vol-pas-cher-montreal-a-alger-algerie/">Alger, Algérie Janvier à Mars 8 décembre 2026 '
+        '732 $ ou 73 200 points simples</a><p>389</p><p>$</p>'))
+    assert deal_links(plain) == 0 and not any("deals-points" in l["url"] for l in plain["links"])
+    assert "905$" not in plain["price_lines"]
+    assert deal_links(rendered) == 2
+    assert rendered["links"][0]["url"].endswith("vol-pas-cher-montreal-a-lisbonne-portugal/")
