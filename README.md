@@ -74,10 +74,25 @@ On bascule quand les rapports montrent que les deux agents trouvent les mêmes a
 Prérequis : pilote NVIDIA récent, Docker avec le NVIDIA Container Toolkit, environ 60 Go de disque.
 
 ```bash
-nvidia-smi                                             # le GPU de 48 Go est visible
-docker run --rm --gpus all nvidia/cuda:12.6.3-base-ubuntu24.04 nvidia-smi   # Docker voit le GPU
-
 git clone https://github.com/nguefackuriel/radar-vols-agent.git
+cd radar-vols-agent
+bash scripts/check-server.sh        # diagnostic : système, sudo, GPU, Docker, disque, réseau
+```
+
+Si Docker n'est pas installé et que ton compte a sudo (Ubuntu, Debian, RHEL, Rocky, Alma, Fedora) :
+
+```bash
+bash scripts/install-docker.sh      # Docker Engine + NVIDIA Container Toolkit, puis tests
+exit                                # se reconnecter pour utiliser docker sans sudo
+docker run --rm --gpus all ubuntu:24.04 nvidia-smi -L   # les conteneurs voient le GPU
+```
+
+Sur un serveur partagé, préviens l'admin du labo : le démon Docker modifie les règles réseau de la machine.
+Sans sudo, il faut soit demander l'installation à l'admin, soit passer par la version sans Docker (plus bas).
+
+Puis :
+
+```bash
 cd radar-vols-agent
 cp .env.example .env                                   # puis remplir GIT_TOKEN (voir plus bas)
 docker compose build agent
