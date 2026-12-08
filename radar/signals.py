@@ -259,8 +259,10 @@ class SignalReader:
             "with today's date. The departure city is part of the deal: a Québec deal has origin YQB, an Ottawa "
             "deal YOW. Copy prices exactly as written on the page. Skip prices in US$, €, £ and points deals "
             "(\"60k + 90$ taxes\"). A link title often holds the whole deal (city, months, date, price): use it "
-            "to pick deals, then open the deal page for the exact dates. Skip deals marked expired (\"expiré\", "
-            "\"expired\")."
+            "to pick deals, then open the deal page for the exact dates. Ignore banners such as \"Ce deal est "
+            "probablement expiré\": they are shown on every deal page; Google Flights checks each lead later. "
+            "Every recent cash deal from the departure city is a lead: save each one with record_signal before "
+            "you call finish."
         )
         tools = {
             "fetch_page": ({"description": "Read a page of the deal site (text and links).",

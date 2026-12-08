@@ -195,6 +195,8 @@ class LLM:
                 log.info("agent %s step %d: %s(%s) -> %s", purpose, step, name,
                          _short(json.dumps(args, ensure_ascii=False), 140), _short(_preview(result), 160))
                 if name == stop_tool and args is not None:
+                    if m.content:
+                        log.info("agent %s finished, model text: %s", purpose, _short(m.content, 300))
                     return result
                 if name == compact:
                     read_now.append(len(msgs))
