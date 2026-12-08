@@ -25,12 +25,14 @@ class FakeVLLM:
         self.requests.append(body)
         step = self.script.pop(0)
         msg = {"role": "assistant", "content": step.get("content", "")}
-        if "tool" in step:
-            msg["tool_calls"] = [{"id": f"call{len(self.requests)}", "type": "function",
-                                  "function": {"name": step["tool"], "arguments": json.dumps(step.get("args", {}))}}]
+        calls = step.get("calls") or ([(step["tool"], step.get("args", {}))] if "tool" in step else [])
+        if calls:
+            msg["tool_calls"] = [{"id": f"call{len(self.requests)}-{k}", "type": "function",
+                                  "function": {"name": n, "arguments": json.dumps(a)}}
+                                 for k, (n, a) in enumerate(calls)]
         return httpx.Response(200, json={
             "id": "x", "object": "chat.completion", "created": 0, "model": "qwen",
-            "choices": [{"index": 0, "message": msg, "finish_reason": "tool_calls" if "tool" in step else "stop"}],
+            "choices": [{"index": 0, "message": msg, "finish_reason": "tool_calls" if calls else "stop"}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}})
 
 
@@ -99,7 +101,7 @@ def test_signal_agent_loop_with_self_correction_and_compaction():
     assert fake.requests[0]["chat_template_kwargs"] == {"enable_thinking": False}
     # the validator refusal (made-up price) goes back to the model
     refusal = [m for m in fake.requests[3]["messages"] if m["role"] == "tool"][-1]["content"]
-    assert "399" in refusal and "is not in any page read" in refusal
+    assert "399" in refusal and "is not in the article" in refusal
     # compaction: the home page (list of articles) always stays; older article pages are removed
     tool_msgs = [m["content"] for m in fake.requests[2]["messages"] if m["role"] == "tool"]
     assert "montreal-lisbon-459" in tool_msgs[0] and "Air Transat" in tool_msgs[1]
@@ -132,3 +134,27 @@ def test_signal_agent_cannot_loop_on_pages():
     assert sigs == [] and len(fake.requests) == 30
     last = [m for m in fake.requests[-1]["messages"] if m["role"] == "tool"][-1]["content"]
     assert "home page already shown above" in last           # no new copy of the page each time
+
+
+def test_pages_read_in_one_turn_all_stay_visible():
+    """The model opens 3 articles at once: the next request still shows all 3 in full."""
+    urls = ["https://www.yuldeals.com/2026/12/montreal-lisbon-459/"] * 3
+    script = [{"tool": "fetch_page", "args": {"url": "https://www.yuldeals.com/"}},
+              {"calls": [("fetch_page", {"url": u + f"?p={k}"}) for k, u in enumerate(urls)]},
+              {"tool": "finish", "args": {}}]
+    llm, fake = make_llm(script)
+    reader = SignalReader(llm, date(2026, 12, 8), http=site_client())
+    reader.read_site({"source": "YULdeals", "origin": "YUL", "url": "https://www.yuldeals.com/"})
+    tool_msgs = [m["content"] for m in fake.requests[2]["messages"] if m["role"] == "tool"]
+    assert len(tool_msgs) == 4 and not any(t.startswith("[page already read") for t in tool_msgs)
+
+
+def test_price_is_checked_in_the_cited_article():
+    r = SignalReader(llm=None, today=date(2026, 12, 8), http=object())
+    r.texts = {"https://a/x": "Montreal to Valencia for $644 roundtrip", "https://a/y": "Other deal $553"}
+    site = {"source": "YULdeals", "origin": "YUL", "url": "https://a/"}
+    base = {"origin": "YUL", "destination": "Valencia", "published": "2026-12-07", "months": ["2027-02"]}
+    ok, err = r._check({**base, "price": 644, "article": "https://a/x"}, site)
+    assert ok and not err
+    _, err = r._check({**base, "price": 553, "article": "https://a/x"}, site)
+    assert "not in the article" in err

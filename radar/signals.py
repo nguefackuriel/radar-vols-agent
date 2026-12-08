@@ -122,7 +122,12 @@ class SignalReader:
             price = int(sig.get("price"))
         except (TypeError, ValueError):
             return None, "prix manquant"
-        if not any(price in amounts_in(t) for t in self.texts.values()):
+        article = str(sig.get("article") or "").split("#")[0]
+        page = next((t for u, t in self.texts.items() if article and u.rstrip("/") == article.rstrip("/")), None)
+        if page is not None:
+            if price not in amounts_in(page):
+                return None, f"price {price} is not in the article {article}: copy the exact cash price from it"
+        elif not any(price in amounts_in(t) for t in self.texts.values()):
             return None, f"price {price} is not in any page read: copy the exact cash price"
         dest = str(sig.get("destination", "")).strip()
         if not dest:

@@ -108,7 +108,15 @@ class Geo:
         info = describe(g["iata"]) or {}
         return {**info, "name": city, "iata": g["iata"], "country": g["country"], "region": g["region"]}
 
-    def resolve(self, cities: list[str], hints: dict[str, str] | None = None, batch: int = 40) -> dict[str, dict]:
+    def name_for(self, iata: str) -> str | None:
+        """French city name for an airport: the one published by production, else one seen on Explorer."""
+        r = self.store.db.execute(
+            "SELECT name FROM geo WHERE iata=? AND source IN ('reference', 'llm') "
+            "ORDER BY source='reference' DESC, updated LIMIT 1", (iata,)).fetchone()
+        return r[0] if r else None
+
+    def resolve(self, cities: list[str], hints: dict[str, str] | None = None, batch: int = 40,
+                source: str = "llm") -> dict[str, dict]:
         """Return {city: {iata, country, region, cc}} for known or resolved cities."""
         out, todo = {}, []
         for c in dict.fromkeys(cities):
@@ -121,10 +129,10 @@ class Geo:
             log.warning("geo: %d cities skipped, no model available", len(todo))
             return out
         for i in range(0, len(todo), batch):
-            out.update(self._ask(todo[i:i + batch], hints or {}))
+            out.update(self._ask(todo[i:i + batch], hints or {}, source))
         return out
 
-    def _ask(self, cities: list[str], hints: dict[str, str]) -> dict[str, dict]:
+    def _ask(self, cities: list[str], hints: dict[str, str], source: str = "llm") -> dict[str, dict]:
         lines = "\n".join(f"- {c}" + (f" (page {hints[c]})" if hints.get(c) else "") for c in cities)
         user = f"Destinations from Montreal:\n{lines}\n\nAnswer with {{\"items\": [{{\"name\": ..., \"iata\": ...}}]}} and keep the names as given."
         got: dict[str, dict] = {}
@@ -143,7 +151,7 @@ class Geo:
                     bad.append(f"{it.name} -> {it.iata} is not a known airport")
                     continue
                 got[name] = {**info, "name": name}
-                self.store.geo_put(norm(name), name, info["iata"], info["country"], info["region"], "llm")
+                self.store.geo_put(norm(name), name, info["iata"], info["country"], info["region"], source)
             missing = [c for c in cities if c not in got]
             if not missing and not bad:
                 break

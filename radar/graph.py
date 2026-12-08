@@ -113,7 +113,13 @@ def build(ctx: Ctx):
         rows = state.get("explore_rows", [])
         hints = {r.city: r.region_page.replace("%20", " ") for r in rows if r.region_page != "anywhere"}
         g = geo.resolve([r.city for r in rows], hints)
-        sig_geo = geo.resolve([x.destination for x in state.get("signals", [])])
+        sig_geo = geo.resolve([x.destination for x in state.get("signals", [])], source="llm-signal")
+        for x in state.get("signals", []):              # deal sites write "Valencia", Google shows "Valence"
+            info = sig_geo.get(x.destination)
+            fr = geo.name_for(info["iata"]) if info else None
+            if fr and fr != x.destination:
+                sig_geo[fr] = info
+                x.destination = fr
         a = select.flight_rechecks(deals, ctx.now, ctx.today)
         b = select.flight_new(rows, g, state.get("signals", []), sig_geo, deals, ctx.today,
                               limit=ctx.limits.get("flights", C.FLIGHT_NEW_MAX))

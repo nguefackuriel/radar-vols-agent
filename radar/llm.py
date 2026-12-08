@@ -105,21 +105,26 @@ class LLM:
                   compact: str | None = None, keep: int = 1, keep_first: bool = False) -> Any:
         """ReAct loop: the model calls tools until it calls `stop_tool`, whose result is returned.
 
-        `compact`: name of a bulky tool (page reading). Only its last `keep` results stay
-        in full in the context; older ones are replaced by a short note. With `keep_first`,
-        the first result (for example the home page that lists the articles) is never removed.
+        `compact`: name of a bulky tool (page reading). The pages read in the last `keep` turns
+        stay in full in the context (all pages of a turn: the model may open several at once);
+        older ones are replaced by a short note. With `keep_first`, the first page (for example
+        the home page that lists the articles) is never removed.
         Each step is logged on one line, so the agent's path can be read in the run log.
         """
         if not self.ready():
             return None
         specs = [{"type": "function", "function": {"name": n, **spec}} for n, (spec, _) in tools.items()]
         msgs = list(messages)
-        big: list[int] = []
+        turns: list[list[int]] = []        # message indexes of the pages read, one list per turn
         idle = 0
         for step in range(max_steps):
-            removable = big[1:] if keep_first else big
-            for i in (removable[:-keep] if keep else removable):
-                msgs[i]["content"] = "[page already read: content removed from context, useful facts already saved]"
+            pages = [i for t in turns for i in t]
+            kept = {i for t in turns[-keep:] for i in t} if keep else set()
+            if keep_first and pages:
+                kept.add(pages[0])
+            for i in pages:
+                if i not in kept:
+                    msgs[i]["content"] = "[page already read: content removed from context, useful facts already saved]"
             t0 = time.time()
             try:
                 extra = {"tool_choice": "auto"} if self.backend == "vllm" else {}   # Ollama: implicit choice
@@ -148,6 +153,7 @@ class LLM:
                 msgs.append({"role": "user", "content": f"Keep using the tools, then finish with {stop_tool}."})
                 continue
             idle = 0
+            read_now: list[int] = []
             for c in calls:
                 name = c.function.name
                 try:
@@ -166,9 +172,11 @@ class LLM:
                 if name == stop_tool and args is not None:
                     return result
                 if name == compact:
-                    big.append(len(msgs))
+                    read_now.append(len(msgs))
                 msgs.append({"role": "tool", "tool_call_id": c.id,
                              "content": result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)})
+            if read_now:
+                turns.append(read_now)
         log.warning("agent %s: step limit reached", purpose)
         return None
 
