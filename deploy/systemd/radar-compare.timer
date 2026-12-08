@@ -1,0 +1,9 @@
+[Unit]
+Description=Radar Vols : comparaison tous les jours à 10 h 45 (heure de Montréal)
+
+[Timer]
+OnCalendar=*-*-* 10:45:00 America/Toronto
+Persistent=true
+
+[Install]
+WantedBy=timers.target

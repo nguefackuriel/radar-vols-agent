@@ -1,0 +1,53 @@
+# Radar Vols — agent open source
+#   vllm  : sert Qwen3.8-27B (FP8) sur le GPU, API compatible OpenAI sur 127.0.0.1:8000
+#   agent : LangGraph + Playwright ; lance « radar run | compare | doctor »
+name: radar-vols
+
+services:
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:qwen38}
+    command:
+      - --model=${LLM_MODEL:-Qwen/Qwen3.8-27B-FP8}
+      - --served-model-name=${LLM_SERVED_NAME:-qwen}
+      - --max-model-len=${VLLM_MAX_MODEL_LEN:-32768}
+      - --gpu-memory-utilization=${VLLM_GPU_UTIL:-0.90}
+      - --max-num-seqs=8
+      - '--limit-mm-per-prompt={"image":0,"video":0}'
+      - --enable-auto-tool-choice
+      - --tool-call-parser=qwen3_coder
+      - --reasoning-parser=qwen3
+      - --enable-prefix-caching
+    ipc: host
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /root/.cache/huggingface
+    volumes:
+      - ${HF_CACHE:-./data/hf-cache}:/root/.cache/huggingface
+    ports:
+      - "127.0.0.1:${VLLM_PORT:-8000}:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_ID:-0}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 120
+      start_period: 60s
+    restart: "no"
+
+  agent:
+    build: .
+    image: radar-vols-agent:latest
+    env_file: .env
+    environment:
+      LLM_BASE_URL: http://vllm:8000/v1
+      RADAR_DATA_DIR: /data
+      RADAR_REPORTS_DIR: /data/reports
+    volumes:
+      - ./data:/data
+    shm_size: 2gb
