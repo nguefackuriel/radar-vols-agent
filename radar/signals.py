@@ -27,7 +27,9 @@ log = logging.getLogger("radar.signals")
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
-PAGE_CHARS = 8000
+PAGE_CHARS = 8000          # home page text sent to the model
+ARTICLE_CHARS = 3500       # article page text (prices and dates are near the top)
+CONTEXT_CHARS = 45_000     # pages kept in the context (about 14k tokens, model window is 32k)
 MAX_FETCHES = 10
 
 
@@ -158,8 +160,11 @@ class SignalReader:
         else:
             self.recent.append(url.split("#")[0].rstrip("/"))
         self.texts[page["url"]] = page["text"]
-        return {"url": page["url"], "price_lines": page["price_lines"], "links": page["links"],
-                "text": page["text"][:PAGE_CHARS]}
+        if first:
+            return {"url": page["url"], "price_lines": page["price_lines"], "links": page["links"],
+                    "text": page["text"][:PAGE_CHARS]}
+        return {"url": page["url"], "price_lines": page["price_lines"][:15], "links": page["links"][:8],
+                "text": page["text"][:ARTICLE_CHARS]}
 
     def _check(self, sig: dict, site: dict) -> tuple[Signal | None, str]:
         cutoff = self.today - timedelta(days=SIGNAL_MAX_AGE_DAYS)
@@ -277,7 +282,7 @@ class SignalReader:
                 {"role": "user", "content": f"Site: {site['source']} ({site['url']}), departures from "
                                             f"{ORIGIN_CITY[site['origin']]}. Start with fetch_page({site['url']})."}]
         res = self.llm.run_tools(msgs, tools, purpose=f"signals:{site['source']}", stop_tool="finish",
-                                 max_steps=30, compact="fetch_page", keep=3, keep_first=True)
+                                 max_steps=30, compact="fetch_page", keep_first=True, budget_chars=CONTEXT_CHARS)
         return res if isinstance(res, list) else found
 
     def read_all(self) -> tuple[list[Signal], list[str]]:

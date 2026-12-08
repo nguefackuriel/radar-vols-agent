@@ -110,13 +110,16 @@ class LLM:
     # ------------------------------------------------------------ tool-calling agent
     def run_tools(self, messages: list[dict], tools: dict[str, tuple[dict, Callable[..., Any]]],
                   purpose: str, stop_tool: str, max_steps: int = 14, temperature: float = 0.0,
-                  compact: str | None = None, keep: int = 1, keep_first: bool = False) -> Any:
+                  compact: str | None = None, keep: int = 1, keep_first: bool = False,
+                  budget_chars: int | None = None) -> Any:
         """ReAct loop: the model calls tools until it calls `stop_tool`, whose result is returned.
 
         `compact`: name of a bulky tool (page reading). The pages read in the last `keep` turns
         stay in full in the context (all pages of a turn: the model may open several at once);
         older ones are replaced by a short note. With `keep_first`, the first page (for example
-        the home page that lists the articles) is never removed.
+        the home page that lists the articles) is never removed. With `budget_chars`, pages are kept
+        from the newest back while their total size fits the budget (the context window is limited:
+        an overflow makes the server drop the start of the conversation).
         Each step is logged on one line, so the agent's path can be read in the run log.
         """
         if not self.ready():
@@ -127,9 +130,20 @@ class LLM:
         idle = 0
         for step in range(max_steps):
             pages = [i for t in turns for i in t]
-            kept = {i for t in turns[-keep:] for i in t} if keep else set()
+            kept: set[int] = set()
             if keep_first and pages:
                 kept.add(pages[0])
+            if budget_chars:
+                used = sum(len(msgs[i]["content"]) for i in kept)
+                for i in reversed(pages):
+                    if i in kept:
+                        continue
+                    if used + len(msgs[i]["content"]) > budget_chars:
+                        break
+                    kept.add(i)
+                    used += len(msgs[i]["content"])
+            elif keep:
+                kept |= {i for t in turns[-keep:] for i in t}
             for i in pages:
                 if i not in kept:
                     msgs[i]["content"] = "[page already read: content removed from context, useful facts already saved]"

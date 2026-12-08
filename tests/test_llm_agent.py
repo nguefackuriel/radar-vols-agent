@@ -221,3 +221,21 @@ def test_flytrippers_plain_vs_rendered_home():
     assert "905$" not in plain["price_lines"]
     assert deal_links(rendered) == 2
     assert rendered["links"][0]["url"].endswith("vol-pas-cher-montreal-a-lisbonne-portugal/")
+
+
+def test_context_stays_under_budget_when_many_pages_are_open():
+    """8 articles opened in two turns (like Flytrippers): the pages sent stay under the size budget."""
+    from radar.signals import CONTEXT_CHARS
+    art = "https://www.yuldeals.com/2026/12/montreal-lisbon-459/"
+    script = [{"tool": "fetch_page", "args": {"url": "https://www.yuldeals.com/"}},
+              {"calls": [("fetch_page", {"url": f"{art}?a={k}"}) for k in range(4)]},
+              {"calls": [("fetch_page", {"url": f"{art}?b={k}"}) for k in range(4)]},
+              {"tool": "finish", "args": {}}]
+    llm, fake = make_llm(script)
+    reader = SignalReader(llm, date(2026, 12, 8), http=site_client())
+    reader.read_site({"source": "YULdeals", "origin": "YUL", "url": "https://www.yuldeals.com/"})
+    for req in fake.requests:
+        pages = [m["content"] for m in req["messages"] if m["role"] == "tool" and not m["content"].startswith("[page")]
+        assert sum(map(len, pages)) <= CONTEXT_CHARS
+    last = [m["content"] for m in fake.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "montreal-lisbon-459" in last[0]                       # home page kept
