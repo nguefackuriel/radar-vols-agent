@@ -13,10 +13,18 @@ log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*"; }
 
 writable_dir() { mkdir -p "$1" 2>/dev/null && touch "$1/.radar-write-test" 2>/dev/null && rm -f "$1/.radar-write-test"; }
 
-# Model folder: ~/.ollama/models if we can write there, else data/ollama-models in this repo
-# (on some lab servers ~/.ollama belongs to root or points to a shared read-only folder).
+# On some lab servers ~/.ollama belongs to another account (root, shared folder): Ollama then
+# cannot read its key (~/.ollama/id_ed25519) or write models. In that case Ollama gets its own
+# home folder inside this repo (data/ollama-home) and the files in ~/.ollama are left untouched.
+ollama_home_ok() {
+  writable_dir "$HOME/.ollama" && { [ ! -e "$HOME/.ollama/id_ed25519" ] || [ -r "$HOME/.ollama/id_ed25519" ]; }
+}
+if [ -z "${OLLAMA_HOME_DIR:-}" ]; then
+  if ollama_home_ok; then OLLAMA_HOME_DIR="$HOME"; else OLLAMA_HOME_DIR="$ROOT/data/ollama-home"; fi
+fi
+mkdir -p "$OLLAMA_HOME_DIR/.ollama"
 if [ -z "${OLLAMA_MODELS:-}" ]; then
-  OLLAMA_MODELS="$HOME/.ollama/models"
+  OLLAMA_MODELS="$OLLAMA_HOME_DIR/.ollama/models"
   writable_dir "$OLLAMA_MODELS" || OLLAMA_MODELS="$ROOT/data/ollama-models"
 fi
 writable_dir "$OLLAMA_MODELS" || { log "✘ cannot write to $OLLAMA_MODELS: set OLLAMA_MODELS in .env"; }
@@ -55,9 +63,9 @@ stop_stale_ollama() {
 
 start_ollama() {
   if ollama_up; then STARTED_OLLAMA=0; return 0; fi
-  log "models folder: $OLLAMA_MODELS"
+  log "Ollama home: $OLLAMA_HOME_DIR/.ollama, models: $OLLAMA_MODELS"
   log "starting Ollama ($OLLAMA_HOST, GPU $CUDA_VISIBLE_DEVICES)"
-  nohup "$OLLAMA_BIN" serve >>data/logs/ollama.log 2>&1 &
+  HOME="$OLLAMA_HOME_DIR" nohup "$OLLAMA_BIN" serve >>data/logs/ollama.log 2>&1 &
   echo $! > data/ollama.pid
   STARTED_OLLAMA=1
   for _ in $(seq 1 60); do ollama_up && return 0; sleep 2; done
@@ -70,5 +78,7 @@ stop_ollama() {
     rm -f data/ollama.pid
   fi
 }
+
+ollama_cli() { HOME="$OLLAMA_HOME_DIR" "$OLLAMA_BIN" "$@"; }
 
 radar() { xvfb-run -a -s "-screen 0 1440x1000x24" "$VENV/bin/radar" "$@"; }

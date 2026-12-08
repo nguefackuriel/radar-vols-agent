@@ -73,13 +73,13 @@ if [ ! -x "$OLLAMA_BIN" ] || [ "${UPDATE_OLLAMA:-0}" = 1 ]; then
   zstd -dc "$ARCHIVE" | tar x -C "$HOME/.local"
   rm -f "$ARCHIVE"
 fi
-"$OLLAMA_BIN" --version 2>&1 | grep -o 'version is .*' | tail -1
+ollama_cli --version 2>&1 | grep -o 'version is .*' | tail -1
 
 log "5/6 model $MODEL (~18 GB on first download)"
 start_ollama
-retry "$OLLAMA_BIN" pull "$MODEL"          # a cut download resumes where it stopped
+retry ollama_cli pull "$MODEL"          # a cut download resumes where it stopped
 printf 'FROM %s\nPARAMETER num_ctx %s\n' "$MODEL" "$OLLAMA_CONTEXT_LENGTH" > data/Modelfile
-"$OLLAMA_BIN" create "$NAME" -f data/Modelfile
+ollama_cli create "$NAME" -f data/Modelfile
 
 log "6/6 .env file"
 if [ ! -f .env ]; then cp .env.example .env; fi
@@ -89,6 +89,7 @@ set_env LLM_BASE_URL "http://$OLLAMA_HOST/v1"
 set_env LLM_SERVED_NAME "$NAME"
 set_env RADAR_DATA_DIR ./data
 set_env RADAR_REPORTS_DIR ./data/reports
+set_env OLLAMA_HOME_DIR "$OLLAMA_HOME_DIR"
 set_env OLLAMA_MODELS "$OLLAMA_MODELS"
 stop_ollama
 
