@@ -139,16 +139,17 @@ def cmd_page(a, s: Settings) -> int:
     d.mkdir(parents=True, exist_ok=True)
     with Browser(s) as b:
         r = SignalReader(None, local_today(utc_now()), b)
-        for kind, page in (("static", r._get_static(a.url)), ("rendered", r._get_rendered(a.url))):
-            if page is None:
-                print(f"{kind}: nothing read")
-                continue
-            path = d / f"page-{kind}.txt"
-            path.write_text(f"{page['url']}\n\nPRICE LINES\n" + "\n".join(page["price_lines"]) +
-                            "\n\nLINKS\n" + _json.dumps(page["links"], ensure_ascii=False, indent=1) +
-                            "\n\nTEXT\n" + page["text"], encoding="utf-8")
-            print(f"{kind}: {page['url']}, {len(page['text'])} chars, {len(page['price_lines'])} price lines, "
-                  f"{len(page['links'])} links -> {path}")
+        for n, url in enumerate(a.urls, 1):
+            for kind, page in (("static", r._get_static(url)), ("rendered", r._get_rendered(url))):
+                if page is None:
+                    print(f"{kind}: nothing read")
+                    continue
+                path = d / f"page-{n}-{kind}.txt"
+                path.write_text(f"{page['url']}\n\nPRICE LINES\n" + "\n".join(page["price_lines"]) +
+                                "\n\nLINKS\n" + _json.dumps(page["links"], ensure_ascii=False, indent=1) +
+                                "\n\nTEXT\n" + page["text"], encoding="utf-8")
+                print(f"{kind}: {page['url']}, {len(page['text'])} chars, {len(page['price_lines'])} price lines, "
+                      f"{len(page['links'])} links -> {path}")
     return 0
 
 
@@ -264,7 +265,7 @@ def main(argv=None) -> int:
     g = sub.add_parser("signals", help="run only the deal-site agent and print its leads")
     g.add_argument("--site", help="YULdeals, YOWdeals or Flytrippers (default: all three)")
     pg = sub.add_parser("page", help="save what the agent sees on a deal-site page (data/debug/)")
-    pg.add_argument("url")
+    pg.add_argument("urls", nargs="+")
     c = sub.add_parser("compare", help="shadow mode report")
     c.add_argument("--date")
     c.add_argument("--reference", help="production data.json (downloaded if not given)")

@@ -25,6 +25,14 @@ NO_THINK = {
 }
 
 
+class AgentStop(Exception):
+    """A tool raises this to end the agent loop early; `value` is returned as the result."""
+
+    def __init__(self, value: Any = None, reason: str = ""):
+        super().__init__(reason)
+        self.value, self.reason = value, reason
+
+
 class LLM:
     def __init__(self, base_url: str, model: str, api_key: str = "local", store=None, wait_s: int = 0,
                  http_client: httpx.Client | None = None, backend: str = "vllm"):
@@ -167,6 +175,9 @@ class LLM:
                         result = tools[name][1](**args)
                     except TypeError as e:
                         result = {"error": f"bad arguments: {e}"}
+                    except AgentStop as stop:
+                        log.warning("agent %s stopped at step %d: %s", purpose, step, stop.reason)
+                        return stop.value
                 log.info("agent %s step %d: %s(%s) -> %s", purpose, step, name,
                          _short(json.dumps(args, ensure_ascii=False), 140), _short(_preview(result), 160))
                 if name == stop_tool and args is not None:

@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 
 from .config import ORIGIN_CITY, SIGNAL_DOMAINS, SIGNAL_MAX_AGE_DAYS, SIGNAL_SITES
 from .flights import amounts_in
+from .llm import AgentStop
 
 log = logging.getLogger("radar.signals")
 
@@ -70,6 +71,15 @@ def html_to_page(url: str, html: str) -> dict:
     return {"url": url, "text": "\n".join(lines), "links": links, "price_lines": price_lines}
 
 
+ORIGIN_SLUG = {"montreal": "YUL", "quebec": "YQB", "ottawa": "YOW", "burlington": "BTV", "plattsburgh": "PBG"}
+
+
+def article_origin(url: str) -> str | None:
+    """Departure written in the article address: '/vol-pas-cher-quebec-a-...', '/montreal-to-...'."""
+    m = re.search(r"(montreal|quebec|ottawa|burlington|plattsburgh)-(?:a|to)-", url.lower())
+    return ORIGIN_SLUG[m.group(1)] if m else None
+
+
 def month_pairs(month: str, n: int) -> list[tuple[str, str]]:
     """Months only ('2027-02') -> pairs of about one week: Tuesday after the 8th, then 14 days later."""
     y, m = map(int, month.split("-")[:2])
@@ -87,6 +97,7 @@ class SignalReader:
         self.texts: dict[str, str] = {}
         self.fetches = 0
         self.home: set[str] = set()
+        self.recent: list[str] = []
 
     # ------------------------------------------------------------ outils
     def _get_static(self, url: str) -> dict | None:
@@ -110,6 +121,8 @@ class SignalReader:
             return {"error": "domain not allowed"}
         if url.split("#")[0].rstrip("/") in self.home:
             return {"note": "home page already shown above (it stays in the context): open an article or call finish"}
+        if url.split("#")[0].rstrip("/") in self.recent[-3:]:
+            return {"note": "this page is already shown above: use it, then save leads or call finish"}
         self.fetches += 1
         if self.fetches > MAX_FETCHES:
             return {"error": "page limit reached: save what you have and finish"}
@@ -127,6 +140,8 @@ class SignalReader:
             return {"error": "page not readable"}
         if not self.texts:                               # first page = home page, under both addresses
             self.home = {url.split("#")[0].rstrip("/"), page["url"].rstrip("/")}
+        else:
+            self.recent.append(url.split("#")[0].rstrip("/"))
         self.texts[page["url"]] = page["text"]
         return {"url": page["url"], "price_lines": page["price_lines"], "links": page["links"],
                 "text": page["text"][:PAGE_CHARS]}
@@ -142,6 +157,10 @@ class SignalReader:
         origin = str(sig.get("origin") or site["origin"]).upper()
         if origin not in ORIGIN_CITY:
             return None, f"departure airport {origin} is out of scope (YUL, YQB, YOW, BTV, PBG)"
+        stated = article_origin(str(sig.get("article") or ""))
+        if stated and stated != origin:
+            return None, (f"this article is about departures from {ORIGIN_CITY[stated]} ({stated}), "
+                          f"not {origin}: use origin {stated}")
         try:
             price = int(sig.get("price"))
         except (TypeError, ValueError):
@@ -180,10 +199,22 @@ class SignalReader:
     def read_site(self, site: dict) -> list[Signal]:
         found: list[Signal] = []
 
+        refused: set = set()
+        streak = [0]
+
         def record(**sig):
-            s, err = self._check(sig, site)
+            key = (str(sig.get("origin")), str(sig.get("destination")), str(sig.get("price")), str(sig.get("article")))
+            if key in refused:
+                err = "already refused for the same lead: drop it and go on, or call finish"
+            else:
+                s, err = self._check(sig, site)
             if err:
+                refused.add(key)
+                streak[0] += 1
+                if streak[0] >= 6:                      # the model keeps sending leads that fail the checks
+                    raise AgentStop(found, "6 refused leads in a row")
                 return {"refused": err}
+            streak[0] = 0
             found.append(s)
             return {"ok": f"lead {s.origin}->{s.destination} {s.price} $ saved ({len(found)})"}
 
@@ -205,7 +236,8 @@ class SignalReader:
             "Each page comes with price_lines (the lines of the page that hold a price) and links (deal-looking "
             "links first). If the home page itself lists deals with their price and date, you can save them with "
             "article = the home page URL. Turn relative dates ('il y a 2 jours', '2 days ago') into YYYY-MM-DD "
-            "with today's date."
+            "with today's date. The departure city is part of the deal: a Québec deal has origin YQB, an Ottawa "
+            "deal YOW. Copy prices exactly as written on the page."
         )
         tools = {
             "fetch_page": ({"description": "Read a page of the deal site (text and links).",
@@ -227,7 +259,7 @@ class SignalReader:
                 {"role": "user", "content": f"Site: {site['source']} ({site['url']}), departures from "
                                             f"{ORIGIN_CITY[site['origin']]}. Start with fetch_page({site['url']})."}]
         res = self.llm.run_tools(msgs, tools, purpose=f"signals:{site['source']}", stop_tool="finish",
-                                 max_steps=30, compact="fetch_page", keep=1, keep_first=True)
+                                 max_steps=30, compact="fetch_page", keep=3, keep_first=True)
         return res if isinstance(res, list) else found
 
     def read_all(self) -> tuple[list[Signal], list[str]]:
@@ -236,6 +268,7 @@ class SignalReader:
             self.texts = {}
             self.fetches = 0
             self.home = set()
+            self.recent = []
             try:
                 sigs = self.read_site(site)
             except Exception as e:

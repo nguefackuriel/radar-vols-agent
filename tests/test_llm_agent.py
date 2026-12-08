@@ -106,7 +106,7 @@ def test_signal_agent_loop_with_self_correction_and_compaction():
     tool_msgs = [m["content"] for m in fake.requests[2]["messages"] if m["role"] == "tool"]
     assert "montreal-lisbon-459" in tool_msgs[0] and "Air Transat" in tool_msgs[1]
     tool_msgs = [m["content"] for m in fake.requests[5]["messages"] if m["role"] == "tool"]
-    assert "montreal-lisbon-459" in tool_msgs[0] and tool_msgs[1].startswith("[page already read")
+    assert "montreal-lisbon-459" in tool_msgs[0] and "Air Transat" in tool_msgs[1]   # last 3 turns stay
     # domain not allowed
     last = [m for m in fake.requests[5]["messages"] if m["role"] == "tool"][-1]["content"]
     assert "domain not allowed" in last
@@ -171,3 +171,34 @@ def test_deal_list_far_down_the_page_is_seen():
     assert page["text"].find("aruba") > 8000                         # beyond the text sent to the model
     assert page["price_lines"][0] == "Vols aller-retour Montréal - aruba pour 433$"
     assert page["links"][0]["url"].endswith("/fr/deals/vol-pas-cher-montreal-a-aruba/")
+
+
+def test_departure_from_the_article_address():
+    from radar.signals import article_origin
+    assert article_origin("https://flytrippers.com/fr/deals/vol-pas-cher-quebec-a-st-martin-saint-martin/") == "YQB"
+    assert article_origin("https://yuldeals.com/montreal-to-valencia-spain-644-roundtrip") == "YUL"
+    assert article_origin("https://flytrippers.com/fr/?city=MTL") is None
+    r = SignalReader(llm=None, today=date(2026, 12, 8), http=object())
+    art = "https://flytrippers.com/fr/deals/vol-pas-cher-quebec-a-st-martin-saint-martin/"
+    r.texts = {art: "Vols aller-retour Québec - St-Martin pour 512$"}
+    site = {"source": "Flytrippers", "origin": "YUL", "url": "https://flytrippers.com/fr/aubaines-vols/montreal/"}
+    _, err = r._check({"origin": "YUL", "destination": "St-Martin", "price": 512, "published": "2026-12-07",
+                       "article": art, "months": ["2027-02"]}, site)
+    assert "departures from Québec (YQB)" in err
+    ok, err = r._check({"origin": "YQB", "destination": "St-Martin", "price": 512, "published": "2026-12-07",
+                        "article": art, "months": ["2027-02"]}, site)
+    assert ok and ok.origin == "YQB"
+
+
+def test_agent_stops_after_repeated_refusals():
+    """The model keeps sending the same wrong lead: refused once, then 'already refused', then stop."""
+    bad = {"origin": "YUL", "destination": "Lisbonne", "price": 111, "published": "2026-12-07",
+           "article": "https://www.yuldeals.com/", "months": ["2027-02"]}
+    script = [{"tool": "fetch_page", "args": {"url": "https://www.yuldeals.com/"}}] + \
+             [{"tool": "record_signal", "args": bad}] * 20
+    llm, fake = make_llm(script)
+    reader = SignalReader(llm, date(2026, 12, 8), http=site_client())
+    sigs = reader.read_site({"source": "YULdeals", "origin": "YUL", "url": "https://www.yuldeals.com/"})
+    assert sigs == [] and len(fake.requests) == 7               # 1 page + 6 refusals, then stop
+    notes = [m["content"] for m in fake.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "already refused" in notes[-1]
