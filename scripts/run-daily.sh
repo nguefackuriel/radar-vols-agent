@@ -14,7 +14,7 @@ docker compose up -d vllm
 docker compose run --rm -e RADAR_MODE="$MODE" agent run --mode "$MODE"
 status=$?
 
-if [ "${STOP_VLLM_AFTER_RUN:-1}" = "1" ]; then
+if [ "${STOP_LLM_AFTER_RUN:-1}" = "1" ]; then
   docker compose stop vllm
 fi
 echo "=== $(date -Is) fin (code $status)"

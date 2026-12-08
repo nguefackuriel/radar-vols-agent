@@ -127,6 +127,7 @@ class Settings:
     reports_dir: Path = field(default_factory=lambda: Path(_env("RADAR_REPORTS_DIR", "./reports")))
     tz: str = "America/Toronto"
 
+    llm_backend: str = field(default_factory=lambda: _env("LLM_BACKEND", "vllm"))   # vllm | ollama
     llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL", "http://localhost:8000/v1"))
     llm_model: str = field(default_factory=lambda: _env("LLM_SERVED_NAME", "qwen"))
     llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", "local"))

@@ -1,5 +1,10 @@
-"""Client du modèle local (vLLM, API compatible OpenAI) : sorties JSON contraintes
-et boucle d'appels d'outils. Chaque appel est journalisé (durée, jetons) dans SQLite."""
+"""Client du modèle local (API compatible OpenAI) : sorties JSON contraintes et boucle
+d'appels d'outils. Chaque appel est journalisé (durée, jetons) dans SQLite.
+
+Deux serveurs possibles, mêmes appels :
+- vLLM (GPU Ampere ou plus récent, poids FP8) ;
+- Ollama (tout GPU NVIDIA, dont Turing comme la Quadro RTX 8000, poids GGUF 4 bits).
+"""
 from __future__ import annotations
 
 import json
@@ -8,19 +13,24 @@ import time
 from typing import Any, Callable
 
 import httpx
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 from pydantic import BaseModel, ValidationError
 
 log = logging.getLogger("radar.llm")
 
-# Qwen3.x : mode sans réflexion, réglages recommandés pour ce mode ; température 0 pour l'extraction.
-NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}, "top_k": 20}
+# Qwen3.x en mode sans réflexion ; température 0 pour l'extraction.
+NO_THINK = {
+    "vllm": {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}, "top_k": 20}},
+    "ollama": {"reasoning_effort": "none"},
+}
 
 
 class LLM:
     def __init__(self, base_url: str, model: str, api_key: str = "local", store=None, wait_s: int = 0,
-                 http_client: httpx.Client | None = None):
+                 http_client: httpx.Client | None = None, backend: str = "vllm"):
         self.base_url, self.model, self.store = base_url.rstrip("/"), model, store
+        self.backend = backend if backend in NO_THINK else "vllm"
+        self.opts = NO_THINK[self.backend]
         self.http = http_client or httpx.Client(timeout=10)
         self.client = OpenAI(base_url=self.base_url, api_key=api_key, timeout=180, max_retries=1,
                              http_client=http_client)
@@ -29,7 +39,7 @@ class LLM:
 
     # ------------------------------------------------------------ disponibilité
     def ready(self) -> bool:
-        """Attend que vLLM ait chargé le modèle (il démarre en parallèle du balayage)."""
+        """Attend que le serveur du modèle réponde (il peut démarrer en parallèle du balayage)."""
         if self._ready is not None:
             return self._ready
         deadline = time.time() + self.wait_s
@@ -63,12 +73,19 @@ class LLM:
         if not self.ready():
             return None
         t0 = time.time()
+        fmt = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}
         try:
-            r = self.client.chat.completions.create(
-                model=self.model, messages=messages, temperature=temperature, top_p=0.8,
-                max_tokens=max_tokens, extra_body=NO_THINK,
-                response_format={"type": "json_schema",
-                                 "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}})
+            try:
+                r = self.client.chat.completions.create(
+                    model=self.model, messages=messages, temperature=temperature, top_p=0.8,
+                    max_tokens=max_tokens, response_format=fmt, **self.opts)
+            except BadRequestError:
+                # serveur sans schéma JSON : mode JSON simple, le schéma est rappelé dans la consigne
+                hint = {"role": "system", "content": "Réponds avec un JSON conforme à ce schéma : "
+                                                    + json.dumps(schema.model_json_schema(), ensure_ascii=False)}
+                r = self.client.chat.completions.create(
+                    model=self.model, messages=[hint, *messages], temperature=temperature, top_p=0.8,
+                    max_tokens=max_tokens, response_format={"type": "json_object"}, **self.opts)
             text = r.choices[0].message.content or ""
             obj = schema.model_validate_json(_strip_fences(text))
             self._log(purpose, True, t0, r.usage)
@@ -99,9 +116,10 @@ class LLM:
                 msgs[i]["content"] = "[page déjà lue : contenu retiré du contexte, les faits utiles sont déjà relevés]"
             t0 = time.time()
             try:
+                extra = {"tool_choice": "auto"} if self.backend == "vllm" else {}   # Ollama : choix implicite
                 r = self.client.chat.completions.create(
-                    model=self.model, messages=msgs, tools=specs, tool_choice="auto",
-                    temperature=temperature, top_p=0.8, max_tokens=4096, extra_body=NO_THINK)
+                    model=self.model, messages=msgs, tools=specs, temperature=temperature, top_p=0.8,
+                    max_tokens=4096, **extra, **self.opts)
             except Exception as e:
                 self._log(purpose, False, t0, note=f"{type(e).__name__}: {e}")
                 log.warning("agent %s : appel échoué : %s", purpose, e)

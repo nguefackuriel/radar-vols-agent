@@ -6,8 +6,13 @@ et des **hôtels en rabais dans 25 villes du Canada**. Les résultats alimentent
 [nguefackuriel.github.io/radar-vols-montreal](https://nguefackuriel.github.io/radar-vols-montreal/).
 
 Cette version tourne entièrement sur **un serveur avec un GPU de 48 Go**, avec un modèle à poids
-ouverts (**Qwen3.8-27B en FP8**, licence Apache 2.0) servi par **vLLM**. Aucun appel à une API
-payante : 0 $ de jetons, quel que soit le nombre d'exécutions.
+ouverts (**Qwen3.8-27B**, licence Apache 2.0). Deux façons de le servir, mêmes appels côté agent :
+
+- **Ollama**, sans Docker, modèle en 4 bits (~18 Go) : fonctionne sur tout GPU NVIDIA, y compris
+  les cartes Turing comme la Quadro RTX 8000, et dans un conteneur Jupyter ;
+- **vLLM** avec Docker Compose, modèle en FP8 (~30 Go) : pour les GPU Ampere ou plus récents.
+
+Aucun appel à une API payante : 0 $ de jetons, quel que soit le nombre d'exécutions.
 
 ## Ce qui est démontré
 
@@ -16,19 +21,19 @@ payante : 0 $ de jetons, quel que soit le nombre d'exécutions.
 | Orchestration d'agent en graphe d'états (LangGraph) | `radar/graph.py` |
 | Agent à outils (ReAct) avec garde-fous : domaines autorisés, validation de chaque fait par le code, erreurs renvoyées au modèle pour auto-correction | `radar/signals.py` |
 | Gestion du contexte : les pages déjà lues sont retirées du contexte (compaction) pour tenir dans 32 k jetons | `radar/llm.py` |
-| Sorties JSON contraintes par grammaire (vLLM `json_schema`) + validation Pydantic + boucle de correction | `radar/geo.py`, `radar/llm.py` |
+| Sorties JSON contraintes par schéma (`json_schema`) + validation Pydantic + boucle de correction | `radar/geo.py`, `radar/llm.py` |
 | Extraction auto-réparatrice : si Google change sa mise en page, le modèle relit la page et chaque ligne est vérifiée dans le texte | `radar/flights.py` |
 | Séparation stricte jugement / calcul : le modèle ne produit jamais un prix ; tout chiffre publié est lu sur Google | `radar/rules.py` |
 | Évaluation en production (« mode ombre ») contre l'agent d'origine, rapport quotidien | `radar/compare.py`, `reports/` |
 | Observabilité : chaque appel au modèle est journalisé (durée, jetons) | `radar/store.py` |
-| Déploiement reproductible : Docker Compose, GPU partagé libéré après chaque exécution | `docker-compose.yml`, `scripts/` |
+| Déploiement reproductible, avec ou sans Docker ; GPU partagé libéré après chaque exécution | `scripts/`, `docker-compose.yml` |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph GPU["Serveur GPU 48 Go"]
-    V["vLLM<br/>Qwen3.8-27B-FP8"]
+    V["Ollama ou vLLM<br/>Qwen3.8-27B"]
   end
   subgraph A["Agent (LangGraph)"]
     S[sync] --> F[scan_flights<br/>Explorer ×28] --> G[read_signals<br/>agent à outils] --> SF[select_flights<br/>ville → aéroport] --> VF[verify_flights]
@@ -71,29 +76,53 @@ On bascule quand les rapports montrent que les deux agents trouvent les mêmes a
 
 ## Installation sur le serveur
 
-Prérequis : pilote NVIDIA récent, Docker avec le NVIDIA Container Toolkit, environ 60 Go de disque.
+Commence par le diagnostic (lecture seule) :
 
 ```bash
 git clone https://github.com/nguefackuriel/radar-vols-agent.git
 cd radar-vols-agent
-bash scripts/check-server.sh        # diagnostic : système, sudo, GPU, Docker, disque, réseau
+bash scripts/check-server.sh        # système, sudo, GPU, conteneurs, disque, réseau
 ```
 
-Si Docker n'est pas installé et que ton compte a sudo (Ubuntu, Debian, RHEL, Rocky, Alma, Fedora) :
+### Option A — sans Docker (serveur Jupyter, GPU Turing) : Ollama
+
+Pour un terminal qui tourne déjà dans un conteneur (JupyterHub, utilisateur `jovyan`) ou une carte
+Turing (Quadro RTX 8000, RTX 6000, T4) qui ne gère ni le FP8 ni le bfloat16. Il faut sudo pour
+quelques paquets système ; tout le reste va dans le dossier personnel.
+
+```bash
+bash scripts/setup-local.sh         # Xvfb, Python .venv, Chromium, Ollama, modèle (~18 Go), .env
+nano .env                           # renseigner GIT_TOKEN (voir plus bas)
+bash scripts/doctor-local.sh        # ✔ / ✘ pour le modèle, Google, les sites, les accès
+bash scripts/run-local.sh shadow --quick   # essai : 2 pages Explorer et 2 villes
+```
+
+Planification sans cron ni systemd (le planificateur vit tant que le conteneur tourne) :
+
+```bash
+nohup bash scripts/scheduler.sh >/dev/null 2>&1 &     # 8 h 23 : agent ; 10 h 45 : rapport
+tail -f data/logs/scheduler.log                        # suivre
+kill "$(cat data/scheduler.pid)"                       # arrêter
+```
+
+Si le conteneur redémarre, les paquets système disparaissent : `run-local.sh` les réinstalle
+tout seul ; il suffit de relancer le planificateur. Ollama ne garde le modèle en mémoire GPU que
+pendant l'exécution, puis il est arrêté (`STOP_LLM_AFTER_RUN=0` pour le garder).
+
+### Option B — avec Docker : vLLM
+
+Pour une machine (pas un conteneur) avec un GPU Ampere ou plus récent. Si Docker manque et que ton
+compte a sudo (Ubuntu, Debian, RHEL, Rocky, Alma, Fedora) :
 
 ```bash
 bash scripts/install-docker.sh      # Docker Engine + NVIDIA Container Toolkit, puis tests
 exit                                # se reconnecter pour utiliser docker sans sudo
-docker run --rm --gpus all ubuntu:24.04 nvidia-smi -L   # les conteneurs voient le GPU
 ```
 
 Sur un serveur partagé, préviens l'admin du labo : le démon Docker modifie les règles réseau de la machine.
-Sans sudo, il faut soit demander l'installation à l'admin, soit passer par la version sans Docker (plus bas).
-
-Puis :
+Le script refuse de s'exécuter dans un conteneur, où Docker ne peut pas fonctionner.
 
 ```bash
-cd radar-vols-agent
 cp .env.example .env                                   # puis remplir GIT_TOKEN (voir plus bas)
 docker compose build agent
 docker compose up -d vllm                              # 1er démarrage : téléchargement d'environ 30 Go
@@ -106,13 +135,7 @@ docker compose run --rm agent run --quick              # essai : 2 pages Explore
 vérification d'un vol, Google Hôtels, les trois sites d'aubaines, le data.json de la production,
 le jeton GitHub et le SMTP s'ils sont fournis.
 
-### Planifier
-
-```bash
-crontab -e     # coller le contenu de deploy/crontab.example (adapter le chemin)
-```
-
-ou, avec systemd (fuseau de Montréal géré directement) :
+Planifier : `crontab -e` avec le contenu de `deploy/crontab.example`, ou les minuteries systemd :
 
 ```bash
 mkdir -p ~/.config/systemd/user && cp deploy/systemd/* ~/.config/systemd/user/
@@ -122,7 +145,7 @@ loginctl enable-linger "$USER"    # pour que les minuteries tournent sans sessio
 ```
 
 `scripts/run-daily.sh` démarre vLLM, lance l'agent (le modèle charge pendant le balayage d'Explorer),
-puis arrête vLLM pour rendre le GPU aux autres utilisateurs du labo (`STOP_VLLM_AFTER_RUN=0` pour le garder).
+puis arrête vLLM pour rendre le GPU aux autres utilisateurs du labo (`STOP_LLM_AFTER_RUN=0` pour le garder).
 
 ### Jeton GitHub
 
@@ -139,14 +162,16 @@ Le jeton va dans `.env` (`GIT_TOKEN=`), qui n'est jamais publié. Les commits so
 | `radar doctor` | diagnostic |
 | `radar sync` | importe l'état publié par la production (avant la bascule) |
 
-Avec Docker : `docker compose run --rm agent <commande>`. Chaque exécution laisse dans
+Sans Docker : `scripts/run-local.sh`, `scripts/compare-local.sh`, `scripts/doctor-local.sh` (ou, après
+`. .venv/bin/activate`, `xvfb-run -a radar <commande>`). Avec Docker : `docker compose run --rm agent <commande>`.
+Chaque exécution laisse dans
 `data/runs/AAAA-MM-JJ/` : `start.json`, `data.json`, `run.json` (candidats, nouveautés, expirations,
 appels au modèle), `alert.txt` et les brouillons de courriels.
 
 ## Bascule en mode réel
 
 1. Les rapports de `reports/` montrent un bon recouvrement plusieurs jours de suite.
-2. `docker compose run --rm agent sync` (repart de l'état publié).
+2. `radar sync` (repart de l'état publié).
 3. Dans `.env` : `RADAR_MODE=live`, `GIT_TOKEN` avec accès à `radar-vols-montreal`,
    `SMTP_USER` et `SMTP_PASSWORD` (mot de passe d'application Gmail).
 4. Désactiver l'ancienne tâche planifiée. Les courriels partent séparément à Stella et à Uriel,
@@ -157,13 +182,11 @@ appels au modèle), `alert.txt` et les brouillons de courriels.
 - **Google bloque le réseau de l'université** (`doctor` : 0 destination, page « trafic inhabituel ») :
   renseigner `BROWSER_PROXY` (par ex. un tunnel `ssh -D 1080` vers une machine hors campus puis
   `BROWSER_PROXY=socks5://127.0.0.1:1080`).
-- **vLLM manque de mémoire** : baisser `VLLM_MAX_MODEL_LEN` (24576) ou `VLLM_GPU_UTIL` si le GPU est partagé.
+- **Mémoire du GPU** : vérifier avec `nvidia-smi` ce qu'utilisent les autres. Avec Ollama, réduire
+  `OLLAMA_CONTEXT_LENGTH` (24576) puis relancer `scripts/setup-local.sh`. Avec vLLM, baisser `VLLM_MAX_MODEL_LEN` (24576) ou `VLLM_GPU_UTIL` si le GPU est partagé.
   Sur une carte Ampere (RTX A6000), les poids FP8 passent par les noyaux Marlin (W8A16) ; sur Ada (L40S),
   le FP8 est natif.
 - **Image `vllm/vllm-openai:qwen38` introuvable** : `VLLM_IMAGE=vllm/vllm-openai:latest` (vLLM ≥ 0.17).
-- **Sans Docker** : `python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]" &&
-  playwright install --with-deps chromium`, puis `vllm serve` avec les mêmes options que
-  `docker-compose.yml` et `xvfb-run -a radar run`.
 
 ## Tests
 

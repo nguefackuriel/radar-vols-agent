@@ -40,7 +40,9 @@ class Browser:
             user_data_dir=str(self.s.profile_dir), headless=self.s.headless, locale="fr-CA",
             timezone_id="America/Toronto", viewport={"width": 1440, "height": 1000},
             extra_http_headers={"Accept-Language": "fr-CA,fr;q=0.9,en;q=0.6"},
-            args=["--lang=fr-CA", "--disable-blink-features=AutomationControlled", "--no-first-run"],
+            # --disable-dev-shm-usage : /dev/shm est souvent minuscule dans les conteneurs (Jupyter, Docker)
+            args=["--lang=fr-CA", "--disable-blink-features=AutomationControlled", "--no-first-run",
+                  "--disable-dev-shm-usage"],
         )
         if self.s.proxy:
             kw["proxy"] = {"server": self.s.proxy}

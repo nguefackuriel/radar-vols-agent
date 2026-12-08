@@ -34,10 +34,11 @@ class FakeVLLM:
             "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}})
 
 
-def make_llm(script, store=None):
+def make_llm(script, store=None, backend="vllm"):
     fake = FakeVLLM(script)
     client = httpx.Client(transport=httpx.MockTransport(fake.handler))
-    return LLM("http://vllm:8000/v1", "qwen", store=store or Store(":memory:"), http_client=client), fake
+    return LLM("http://vllm:8000/v1", "qwen", store=store or Store(":memory:"), http_client=client,
+               backend=backend), fake
 
 
 def test_json_mode_request_format_and_logging():
@@ -105,3 +106,16 @@ def test_signal_agent_loop_with_self_correction_and_compaction():
     # domaine non autorisé refusé
     last = [m for m in fake.requests[5]["messages"] if m["role"] == "tool"][-1]["content"]
     assert "domaine non autorisé" in last
+
+
+def test_ollama_backend_request_format():
+    """Ollama (GPU Turing) : réflexion coupée par reasoning_effort, pas de tool_choice."""
+    store = Store(":memory:")
+    llm, fake = make_llm([{"content": json.dumps({"items": [{"name": "Reykjavík", "iata": "KEF"}]})},
+                          {"tool": "answer", "args": {"value": 3}}], store, backend="ollama")
+    assert Geo(store, llm).resolve(["Reykjavík"])["Reykjavík"]["iata"] == "KEF"
+    assert fake.requests[0]["reasoning_effort"] == "none" and "chat_template_kwargs" not in fake.requests[0]
+    tools = {"answer": ({"description": "réponse", "parameters": {"type": "object", "properties": {
+        "value": {"type": "integer"}}}}, lambda value: value)}
+    assert llm.run_tools([{"role": "user", "content": "1+2"}], tools, "t", "answer") == 3
+    assert "tool_choice" not in fake.requests[1] and fake.requests[1]["reasoning_effort"] == "none"

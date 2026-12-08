@@ -7,6 +7,12 @@ set -euo pipefail
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\n✘ %s\n' "$*" >&2; exit 1; }
 
+if [ -f /.dockerenv ] || [ -f /run/.containerenv ] || [ -n "${KUBERNETES_SERVICE_HOST:-}" ] \
+   || ! grep -qxE 'systemd|init' /proc/1/comm 2>/dev/null; then
+  die "Ce terminal tourne déjà dans un conteneur (processus 1 : $(cat /proc/1/comm 2>/dev/null)).
+   Docker ne peut pas y fonctionner (pas de systemd ni de droits sur le noyau).
+   Utilise la version sans Docker : bash scripts/setup-local.sh"
+fi
 [ "$(id -u)" -eq 0 ] && die "Lance ce script avec ton compte (pas en root) : il appelle sudo lui-même."
 sudo -v || die "sudo est nécessaire pour installer Docker."
 command -v nvidia-smi >/dev/null || die "Pilote NVIDIA absent (nvidia-smi introuvable) : à installer d'abord, en général par l'admin."

@@ -20,7 +20,8 @@ log = logging.getLogger("radar")
 
 def _llm(s: Settings, store, wait: int | None = None):
     from .llm import LLM
-    return LLM(s.llm_base_url, s.llm_model, s.llm_api_key, store, s.llm_wait_s if wait is None else wait)
+    return LLM(s.llm_base_url, s.llm_model, s.llm_api_key, store, s.llm_wait_s if wait is None else wait,
+               backend=s.llm_backend)
 
 
 # ------------------------------------------------------------------ run
@@ -184,6 +185,22 @@ def cmd_doctor(a, s: Settings) -> int:
     return 1 if bad else 0
 
 
+def load_dotenv(path: Path) -> None:
+    """Lit .env (KEY=valeur) sans écraser les variables déjà définies."""
+    import os
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+            v = v[1:-1]
+        os.environ.setdefault(k.strip(), v)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="radar", description="Agent Radar Vols (open source)")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -203,6 +220,7 @@ def main(argv=None) -> int:
     d = sub.add_parser("doctor", help="vérifier le modèle, Google, les sites et les accès")
     d.add_argument("--wait", type=int, default=60, help="secondes d'attente du modèle")
     a = p.parse_args(argv)
+    load_dotenv(Path(".env"))
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname).1s %(name)s: %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)
