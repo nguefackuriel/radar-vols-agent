@@ -75,7 +75,8 @@ def cmd_compare(a, s: Settings) -> int:
     recheck = _recheck(s, r) if a.recheck else None
     out = s.reports_dir
     out.mkdir(parents=True, exist_ok=True)
-    md = markdown(r, recheck)
+    routes = load(rd / "routes.json") if (rd / "routes.json").exists() else None
+    md = markdown(r, recheck, routes)
     (out / f"{day}.md").write_text(md, encoding="utf-8")
     append_history(out / "history.csv", r)
     print(md)

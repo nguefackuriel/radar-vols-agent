@@ -134,6 +134,9 @@ def build(ctx: Ctx):
         missing = len({r.city for r in rows} - set(g))
         problems = [f"{missing} Explorer cities with no airport found"] if missing else []
         log.info("flight candidates: %d to check again, %d new", len(a), len(b))
+        routes = select.explain_routes(rows, g, deals, ctx.today, b)
+        (s.run_dir(ctx.day) / "routes.json").write_text(json.dumps(routes, ensure_ascii=False, indent=1),
+                                                         encoding="utf-8")
         return {"flight_cands": a + b, "problems": problems}
 
     def verify_flights(state: State) -> State:

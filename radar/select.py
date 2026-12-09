@@ -144,6 +144,41 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
     return out
 
 
+def explain_routes(rows: list[ExploreRow], geo: dict[str, dict], deals: dict[str, dict], today: date,
+                   chosen: list[FlightCandidate]) -> dict[str, dict]:
+    """For each Explorer route, why it was or was not checked today (saved in the run folder,
+    used by the shadow report to explain the flights only production found)."""
+    route_price, dest_count = _route_state(deals)
+    info: dict[str, dict] = {}
+    for r in rows:
+        g = geo.get(r.city)
+        if not g:
+            info.setdefault(f"{r.origin}-?{r.city}", {"city": r.city, "price": r.price,
+                                                      "status": "no airport found for this city"})
+            continue
+        key = f"{r.origin}-{g['iata']}"
+        if key in info and info[key].get("price", 10 ** 9) <= r.price:
+            continue
+        dates = explore_dates(r, today)
+        why = "no usable dates" if not dates else excluded(r.origin, g["iata"], r.price, dates[0], r.stops,
+                                                           r.duration, route_price, dest_count, today)
+        tr = threshold_region(g["region"], g.get("cc", ""))
+        info[key] = {"city": r.city, "price": r.price, "region": tr, "benchmark": C.THRESHOLDS.get(tr),
+                     "dates": list(dates) if dates else None, "page": r.region_page.replace("%20", " "),
+                     "status": f"skipped: {why}" if why else "not selected"}
+    allowed = sorted((k for k, v in info.items() if v["status"] == "not selected"),
+                     key=lambda k: (info[k]["price"] / (info[k]["benchmark"] or 1000), info[k]["price"]))
+    for i, k in enumerate(allowed, 1):
+        info[k]["rank"] = i
+        info[k]["status"] = (f"not selected: rank {i} of {len(allowed)} by price / benchmark "
+                             f"({info[k]['price']} $ vs {info[k]['benchmark']} $)")
+    for i, c in enumerate(x for x in chosen if x.kind == "B"):
+        key = f"{c.origin}-{c.dest}"
+        info.setdefault(key, {"city": c.dest_city, "price": c.seen_price})
+        info[key]["status"] = f"selected (candidate {i + 1}, from {c.source}, dates {c.depart}/{c.ret})"
+    return info
+
+
 # ================================================================ HOTELS
 
 def hotel_rechecks(hotels: dict[str, dict], now: datetime, today: date) -> list[HotelCandidate]:

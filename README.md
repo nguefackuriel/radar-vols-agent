@@ -103,7 +103,7 @@ bash scripts/run-local.sh shadow --quick   # quick test: 2 Explorer pages and 2 
 Schedule without cron or systemd (the scheduler lives as long as the container runs):
 
 ```bash
-nohup bash scripts/scheduler.sh >/dev/null 2>&1 &     # 8:23 agent, 10:45 report
+bash scripts/scheduler-start.sh          # 8:23 agent, 10:45 report (status: add "status")
 tail -f data/logs/scheduler.log                        # follow
 kill "$(cat data/scheduler.pid)"                       # stop
 ```

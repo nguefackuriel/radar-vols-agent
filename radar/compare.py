@@ -95,7 +95,25 @@ def _ho(h: dict) -> str:
     return f"{h['name']}, {h['city']} {h['checkin']}: {h['price']} $ (-{h['pct']} %)"
 
 
-def markdown(r: dict, recheck: dict | None = None) -> str:
+def why_missed(r: dict, routes: dict) -> list[str]:
+    """For the flights only production found: what the open source agent did with that route."""
+    d, out = r["_detail"], []
+    for k in d["flights_prod_only"]:
+        x = d["cf"][k]
+        info = routes.get(f"{x['origin']}-{x['dest']}")
+        if info is None:
+            why = "the route was not on any Explorer page read by the open source agent"
+            if x.get("source") and x["source"] != "Explorer":
+                why = f"lead from {x['source']}, not read by the open source agent"
+        else:
+            why = info.get("status", "?")
+            if info.get("dates") and info["dates"][0] != x["depart"]:
+                why += f"; Explorer showed other dates ({info['dates'][0]}/{info['dates'][1]})"
+        out.append(f"{x['origin']} to {x['dest']} ({x['destCity']}): {why}")
+    return out
+
+
+def markdown(r: dict, recheck: dict | None = None, routes: dict | None = None) -> str:
     d = r["_detail"]
     gap = "n/a" if r["price_gap_avg"] == "" else f"{r['price_gap_avg']} $"
     L = [f"# Shadow mode report, {r['date']}", "",
@@ -123,6 +141,8 @@ def markdown(r: dict, recheck: dict | None = None) -> str:
         ("Hotels found only by the open source agent", d["hotels_oss_only"], d["oh"], _ho)]:
         if keys:
             L += [f"## {title} ({len(keys)})", ""] + [f"- {fmt(src[k])}" for k in keys[:25]] + [""]
+    if routes is not None and d["flights_prod_only"]:
+        L += ["## Why the open source agent missed them", ""] + [f"- {x}" for x in why_missed(r, routes)] + [""]
     if recheck:
         L += ["## Second check of the differences", "",
               "Each deal found by only one agent is checked again right away by the open source checker:", ""]

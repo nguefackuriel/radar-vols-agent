@@ -49,6 +49,17 @@ def test_full_run_shadow(tmp_path, reference):
     assert any(i.startswith("H-Banff-") and i.endswith("2027-01-15") for i in new_h)
     assert any(i.startswith("H-Montreal-") and i.endswith("2027-01-15") for i in new_h)
     assert data["meta"]["routesScanned"] == 7 and data["meta"]["hotelCities"] == 2
+    # every Explorer route has a reason (selected, skipped, or its rank)
+    routes = json.loads((rd / "routes.json").read_text())
+    assert len(routes) >= 5 and all(v["status"] for v in routes.values())
+    assert any(v["status"].startswith("selected") for v in routes.values())
+    from radar.compare import compare, markdown
+    prod = json.loads(json.dumps(data))
+    fake = dict(prod["deals"][0], origin="YUL", dest="ZZZ", destCity="Nulle part", depart="2027-03-01",
+                ret="2027-03-08", status="active", foundAt="2026-12-08T13:24:00Z", source="Explorer")
+    prod["deals"].append(fake)
+    md = markdown(compare(start, prod, data, "2026-12-08"), None, routes)
+    assert "Why the open source agent missed them" in md and "not on any Explorer page" in md
     assert data["meta"]["dealsNew"] == len(new_f) and data["meta"]["hotelsNew"] == len(new_h)
     # shadow mode: email drafts, nothing sent, no tool name
     mails = {p.name: p.read_text() for p in (rd / "emails").iterdir()}
