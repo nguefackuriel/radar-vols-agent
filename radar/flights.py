@@ -155,7 +155,9 @@ def check_flight(browser, url: str, origin: str) -> FlightCheck | None:
 
 def add_itinerary_price(browser, fc: FlightCheck) -> None:
     """If the page has no "à partir de ... $CA" line (Google changes its layout from one machine
-    to another), take the lowest price among the itineraries listed on the same page."""
+    to another), take the price of the first itinerary listed (the one whose airline, stops and
+    duration are kept), like the production agent. Not the lowest one: that can be another
+    itinerary, so the price would not match the airline shown."""
     if fc.price or not hasattr(browser, "eval"):
         return
     try:
@@ -164,8 +166,9 @@ def add_itinerary_price(browser, fc: FlightCheck) -> None:
         log.warning("itinerary prices: %s", e)
         return
     if prices:
-        fc.price = min(prices)
-        fc.price_source = "itineraries"
+        fc.price = prices[0]
+        fc.price_source = "first itinerary" if prices[0] == min(prices) else \
+            f"first itinerary, lowest listed {min(prices)}"
 
 
 def verify_flight(browser, cand: FlightCandidate) -> FlightResult:

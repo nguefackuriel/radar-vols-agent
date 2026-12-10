@@ -1,1 +1,1 @@
-const OUT=[...document.querySelectorAll('[aria-label]')].map(e=>e.getAttribute('aria-label')).map(s=>(s.match(/(\d[\d\s]*)\s*dollars canadiens/)||[])[1]).filter(Boolean).map(s=>s.replace(/\D/g,'')).filter(s=>s).join(',');OUT
+const OUT=[...document.querySelectorAll('[aria-label]')].map(e=>e.getAttribute('aria-label')).filter(s=>/dollars canadiens/.test(s)&&/avec/.test(s)).map(s=>(s.match(/(\d[\d\s]*)\s*dollars canadiens/)||[])[1]).filter(Boolean).map(s=>s.replace(/\D/g,'')).filter(s=>s).join(',');OUT

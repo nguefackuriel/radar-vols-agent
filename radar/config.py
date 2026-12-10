@@ -56,7 +56,8 @@ THRESHOLDS = {
 }
 
 FLIGHT_RECHECK_MAX = 20         # liste A
-FLIGHT_NEW_MAX = 30             # liste B
+FLIGHT_NEW_MAX = 45             # list B (production checks about 30, chosen by judgment;
+                                # 45 by fixed rank catches most of the routes it picks)
 FLIGHT_RECHECK_SOON_DAYS = 10   # departure in less than 10 days -> check again
 STALE_HOURS = 40                # lastSeenAt older than 40 h -> check again
 FLIGHT_MIN_LEAD_DAYS = 5        # list B: no departure in less than 5 days

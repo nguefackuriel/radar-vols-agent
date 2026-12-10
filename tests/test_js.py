@@ -87,12 +87,13 @@ def test_hotel_scan_js(page):
 
 
 def test_itinerary_price_fallback(page):
-    """Page with no "à partir de ... $CA" line: the price comes from the lowest itinerary."""
+    """Page with no "à partir de ... $CA" line: the price comes from the first itinerary listed."""
     from radar.flights import add_itinerary_price
     from radar.parsers import parse_flight_check
 
-    labels = ["À partir de 1 115 dollars canadiens aller-retour (prix total). Vol avec Air Canada, 1 escale.",
+    labels = ["Prix le plus bas : 300 dollars canadiens",
               "À partir de 457 dollars canadiens aller-retour (prix total). Vol avec United, 1 escale.",
+              "À partir de 410 dollars canadiens aller-retour (prix total). Vol avec Spirit, 2 escales.",
               "Sélectionner le vol"]
     page.set_content("<title>Burlington vers Austin | Google Flights</title><body>"
                      "<div>Le prix des vols est actuellement bas : ils coûtent 104 $CA de moins que "
@@ -107,4 +108,5 @@ def test_itinerary_price_fallback(page):
     fc = parse_flight_check(page.evaluate(wrap(load_js("flight_check"))))
     assert fc.price is None and fc.trend
     add_itinerary_price(B(), fc)
-    assert fc.price == 457 and fc.price_source == "itineraries" and fc.numbers() == (457, 561, 104, 19)
+    assert fc.price == 457 and fc.airline == "United" and fc.numbers() == (457, 561, 104, 19)
+    assert fc.price_source == "first itinerary, lowest listed 410"
