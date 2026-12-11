@@ -276,8 +276,9 @@ class SignalReader:
                 [month_pairs(months[0], 1)[0], month_pairs(months[1], 1)[0]]
             pairs = [p for p in pairs if date.fromisoformat(p[0]) > self.today]
         if not pairs and (sig.get("date_pairs") or sig.get("months")):
-            return None, "no future date: give date_pairs (YYYY-MM-DD) or months (YYYY-MM) after today"
-        # no dates at all: kept, the route is checked on the dates Explorer shows (else next months)
+            log.info("%s %s: dates given are past or unreadable (%s / %s), Explorer dates will be used",
+                     site["source"], sig.get("destination"), sig.get("date_pairs"), sig.get("months"))
+        # no usable dates: kept, the route is checked on the dates Explorer shows (else next months)
         return Signal(site["source"], origin, dest, price, str(sig.get("airline") or ""), pub.isoformat(),
                       str(sig.get("article") or ""), pairs[:2], str(sig.get("country") or "").strip()), ""
 

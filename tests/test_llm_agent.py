@@ -301,4 +301,4 @@ def test_lead_without_any_date_is_kept():
     assert sig is not None and sig.pairs == [] and why == ""
     sig, why = r._check({"origin": "YUL", "destination": "Faro", "price": 584, "published": "2026-12-09",
                          "article": "https://yuldeals.com/", "months": ["2026-01"]}, site)
-    assert sig is None and "after today" in why
+    assert sig is not None and sig.pairs == []          # past month: kept, Explorer dates will be used
