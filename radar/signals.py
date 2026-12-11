@@ -65,6 +65,9 @@ NOT_CASH = re.compile(r"/deals-points/|\btaxes\b|US\$|€|£", re.I)
 def deal_links(page: dict) -> int:
     """Links that look like a cash deal with a price (used to pick the plain or rendered page)."""
     return sum(1 for l in page["links"] if PRICE.search(l["title"]) and DEALISH.search(l["title"] + " " + l["url"]))
+MONTH = re.compile(r"\b(jan(uary|vier)?|f[eé]b(ruary|vrier)?|mar(ch|s)|apr(il)?|avr(il)?|(?-i:May)|mai|june?|juin|"
+                   r"july?|juil(let)?|aug(ust)?|ao[uû]t|sept?(ember|embre)?|oct(ober|obre)?|nov(ember|embre)?|"
+                   r"d[eé]c(ember|embre)?)\b\.?", re.I)
 DEALISH = re.compile(r"deal|aubaine|vol-|flight|roundtrip|aller-retour|round-trip", re.I)
 
 
@@ -73,8 +76,11 @@ def html_to_page(url: str, html: str) -> dict:
     with warnings.catch_warnings():                    # sitemaps and feeds are XML: parsed as text anyway
         warnings.simplefilter("ignore")
         soup = BeautifulSoup(html, "html.parser")
-    for t in soup(["script", "style", "noscript", "svg", "header", "footer", "nav", "form"]):
+    for t in soup(["script", "style", "noscript", "svg", "footer", "nav", "form"]):
         t.decompose()
+    for t in soup("header"):                           # site header goes, article header (title, price) stays
+        if not t.find_parent(["article", "main"]):
+            t.decompose()
     links, seen = [], set()
     for a in soup.find_all("a", href=True):
         href = urljoin(url, a["href"]).split("#")[0]
@@ -89,7 +95,10 @@ def html_to_page(url: str, html: str) -> dict:
     # lines with a price and some words (a bare "389$" line says nothing), cash CAD only
     price_lines = [l[:200] for l in lines
                    if PRICE.search(l) and not NOT_CASH.search(l) and len(re.findall(r"[^\W\d_]", l)) >= 6][:60]
-    return {"url": url, "text": "\n".join(lines), "links": links, "price_lines": price_lines}
+    # lines that give travel dates or months ("Dates: January to March 2027", "janvier à avril")
+    date_lines = [l[:200] for l in lines if MONTH.search(l) and len(l) < 300][:25]
+    return {"url": url, "text": "\n".join(lines), "links": links, "price_lines": price_lines,
+            "date_lines": date_lines}
 
 
 ORIGIN_SLUG = {"montreal": "YUL", "quebec": "YQB", "ottawa": "YOW", "burlington": "BTV", "plattsburgh": "PBG"}
@@ -172,7 +181,8 @@ class SignalReader:
         if first:
             return {"url": page["url"], "price_lines": page["price_lines"], "links": page["links"],
                     "text": page["text"][:PAGE_CHARS]}
-        return {"url": page["url"], "price_lines": page["price_lines"][:15], "links": page["links"][:8],
+        return {"url": page["url"], "price_lines": page["price_lines"][:15],
+                "date_lines": page.get("date_lines", [])[:15], "links": page["links"][:8],
                 "text": page["text"][:ARTICLE_CHARS]}
 
     def _check(self, sig: dict, site: dict) -> tuple[Signal | None, str]:
@@ -263,8 +273,11 @@ class SignalReader:
             "(YYYY-MM-DD), article (URL), date_pairs (one or two {depart, ret} pairs in YYYY-MM-DD if the article "
             "gives some) or else months (months available, YYYY-MM). If record_signal refuses, fix or drop "
             "that lead. 4) call finish when you are done (even with no lead).\n"
-            "Each page comes with price_lines (the lines of the page that hold a price) and links (deal-looking "
-            "links first). If the home page itself lists deals with their price and date, you can save them with "
+            "Each page comes with price_lines (the lines of the page that hold a price), date_lines (the lines "
+            "that name a month) and links (deal-looking links first). When an article gives travel months but "
+            "no exact dates (\"January to March\"), send months as YYYY-MM instead of date_pairs. "
+            "An article that covers several cities: save one lead per city with the price written for that "
+            "city; if a city has no price of its own, use the lowest price of the article. If the home page itself lists deals with their price and date, you can save them with "
             "article = the home page URL. Turn relative dates ('il y a 2 jours', '2 days ago') into YYYY-MM-DD "
             "with today's date. The departure city is part of the deal: a Québec deal has origin YQB, an Ottawa "
             "deal YOW. Copy prices exactly as written on the page. Skip prices in US$, €, £ and points deals "

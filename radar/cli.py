@@ -147,10 +147,11 @@ def cmd_page(a, s: Settings) -> int:
                     continue
                 path = d / f"page-{n}-{kind}.txt"
                 path.write_text(f"{page['url']}\n\nPRICE LINES\n" + "\n".join(page["price_lines"]) +
+                                "\n\nDATE LINES\n" + "\n".join(page.get("date_lines", [])) +
                                 "\n\nLINKS\n" + _json.dumps(page["links"], ensure_ascii=False, indent=1) +
                                 "\n\nTEXT\n" + page["text"], encoding="utf-8")
                 print(f"{kind}: {page['url']}, {len(page['text'])} chars, {len(page['price_lines'])} price lines, "
-                      f"{len(page['links'])} links -> {path}")
+                      f"{len(page.get('date_lines', []))} date lines, {len(page['links'])} links -> {path}")
     return 0
 
 

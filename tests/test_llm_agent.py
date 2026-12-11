@@ -250,3 +250,15 @@ def test_lead_keeps_country_to_find_the_right_airport():
     ok, err = r._check({"origin": "YUL", "destination": "Sydney", "country": "Nouvelle-Écosse", "price": 474,
                         "published": "2026-12-08", "article": art, "months": ["2027-02"]}, site)
     assert not err and ok.place == "Sydney, Nouvelle-Écosse"
+
+
+def test_article_page_keeps_title_and_gives_date_lines():
+    from radar.signals import html_to_page
+    html = ("<html><body><header><nav>Home Deals About</nav>Site menu $5 off today</header>"
+            "<article><header><h1>Montreal to Lisbon, Porto or Faro, Portugal - $499 to $588 roundtrip</h1></header>"
+            "<p>TAP Portugal has cheap flights this winter.</p><p>Travel dates: January to March 2027</p>"
+            "<p>You may find them on Google Flights.</p></article></body></html>")
+    page = html_to_page("https://yuldeals.com/montreal-to-lisbon", html)
+    assert any("$499 to $588" in l for l in page["price_lines"])
+    assert "Site menu" not in page["text"]
+    assert page["date_lines"] == ["Travel dates: January to March 2027"]
