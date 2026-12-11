@@ -141,9 +141,11 @@ def cmd_page(a, s: Settings) -> int:
     with Browser(s) as b:
         r = SignalReader(None, local_today(utc_now()), b)
         for n, url in enumerate(a.urls, 1):
-            for kind, page in (("static", r._get_static(url)), ("rendered", r._get_rendered(url))):
+            for kind, get in (("static", r._get_static), ("rendered", r._get_rendered)):
+                r.last_status = None
+                page = get(url)
                 if page is None:
-                    print(f"{kind}: nothing read")
+                    print(f"{kind}: nothing read (HTTP status {r.last_status})")
                     continue
                 path = d / f"page-{n}-{kind}.txt"
                 path.write_text(f"{page['url']}\n\nPRICE LINES\n" + "\n".join(page["price_lines"]) +

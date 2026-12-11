@@ -79,12 +79,13 @@ class Browser:
                 self._pw.stop()
 
     # ------------------------------------------------------------
-    def goto(self, url: str) -> None:
+    def goto(self, url: str) -> int | None:
+        """Open the page; return the HTTP status (None if unknown)."""
         for attempt in range(2):
             try:
-                self.page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+                resp = self.page.goto(url, wait_until="domcontentloaded", timeout=60_000)
                 self._consent()
-                return
+                return resp.status if resp is not None else None
             except Exception as e:  # timeout, network
                 log.warning("navigation failed (%s): %s", attempt + 1, str(e).splitlines()[0][:200])
                 time.sleep(3)

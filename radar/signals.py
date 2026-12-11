@@ -128,11 +128,14 @@ class SignalReader:
         self.fetches = 0
         self.home: set[str] = set()
         self.recent: list[str] = []
+        self.last_status: int | None = None
 
     # ------------------------------------------------------------ outils
     def _get_static(self, url: str) -> dict | None:
+        self.last_status = None
         try:
             r = self.http.get(url)
+            self.last_status = r.status_code
             if r.status_code == 200 and len(r.text) > 2000:
                 return html_to_page(str(r.url), r.text)
         except httpx.HTTPError as e:
@@ -142,9 +145,16 @@ class SignalReader:
     def _get_rendered(self, url: str) -> dict | None:
         if self.browser is None:
             return None
-        self.browser.goto(url)
+        status = self.browser.goto(url)
+        self.last_status = status if status is not None else self.last_status
+        if status in (404, 410):
+            return None
         self.browser.page.wait_for_timeout(3500)          # deal lists are often filled by JavaScript
         return html_to_page(self.browser.page.url, self.browser.page.content())
+
+    def _not_found(self, url: str) -> dict:
+        return {"error": f"page not found ({self.last_status}): this address does not exist. Do not guess "
+                         "addresses: open only links listed on the pages you read (their exact url)."}
 
     def fetch(self, url: str) -> dict:
         if not allowed(url):
@@ -157,6 +167,8 @@ class SignalReader:
         if self.fetches > MAX_FETCHES:
             return {"error": "page limit reached: save what you have and finish"}
         page = self._get_static(url)
+        if page is None and self.last_status in (404, 410):
+            return self._not_found(url)
         # The home page is always rendered too: deal lists are often built by JavaScript for the
         # chosen city (Flytrippers: the plain HTML shows world deals in US$, the rendered page the
         # Montreal deals in CAD). Other pages are rendered only when the plain HTML has few prices.
@@ -171,6 +183,8 @@ class SignalReader:
             except Exception as e:
                 if page is None:
                     return {"error": f"page not readable: {str(e).splitlines()[0][:150]}"}
+        if page is None and self.last_status in (404, 410):
+            return self._not_found(url)
         if page is None:
             return {"error": "page not readable"}
         if not self.texts:                               # first page = home page, under both addresses
@@ -282,7 +296,8 @@ class SignalReader:
             "with today's date. The departure city is part of the deal: a Québec deal has origin YQB, an Ottawa "
             "deal YOW. Copy prices exactly as written on the page. Skip prices in US$, €, £ and points deals "
             "(\"60k + 90$ taxes\"). A link title often holds the whole deal (city, months, date, price): use it "
-            "to pick deals, then open the deal page for the exact dates. Ignore banners such as \"Ce deal est "
+            "to pick deals, then open the deal page for the exact dates. Open only addresses listed in links, "
+            "copied exactly: never build an address from a title. Ignore banners such as \"Ce deal est "
             "probablement expiré\": they are shown on every deal page; Google Flights checks each lead later. "
             "Every recent cash deal from the departure city is a lead: save each one with record_signal before "
             "you call finish."
@@ -318,6 +333,7 @@ class SignalReader:
             self.fetches = 0
             self.home = set()
             self.recent = []
+            self.last_status = None
             try:
                 sigs = self.read_site(site)
             except Exception as e:

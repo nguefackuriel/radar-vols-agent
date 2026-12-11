@@ -262,3 +262,16 @@ def test_article_page_keeps_title_and_gives_date_lines():
     assert any("$499 to $588" in l for l in page["price_lines"])
     assert "Site menu" not in page["text"]
     assert page["date_lines"] == ["Travel dates: January to March 2027"]
+
+
+def test_guessed_address_gets_not_found():
+    import httpx
+    from radar.signals import SignalReader
+
+    def handler(req):
+        return httpx.Response(404, text="<html><body>Page not found</body></html>" + " " * 3000)
+
+    r = SignalReader(llm=None, today=date(2026, 12, 8), http=httpx.Client(transport=httpx.MockTransport(handler)))
+    r.texts = {"https://yuldeals.com/": "home"}           # home already read
+    out = r.fetch("https://yuldeals.com/montreal-to-lisbon-porto-faro-portugal-499-588-roundtrip")
+    assert "page not found (404)" in out["error"] and "Do not guess" in out["error"]
