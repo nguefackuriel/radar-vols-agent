@@ -57,8 +57,8 @@ def excluded(origin: str, dest: str, price: int | None, depart: str, stops: str,
     k = (origin, dest)
     if k in route_price and not (price is not None and price <= route_price[k] * (1 - C.ROUTE_BETTER_BY)):
         return "route already active"
-    if dest_count[dest] >= C.MAX_ACTIVE_PER_DEST:
-        return "destination already active twice"
+    if dest_count[dest] >= C.MAX_ACTIVE_PER_DEST and k not in route_price:
+        return "destination already active twice"   # a cheaper deal on an active route replaces it
     n = stops_count(stops)
     if n is not None and n > C.FLIGHT_MAX_STOPS:
         return "3 stops or more"
@@ -68,13 +68,29 @@ def excluded(origin: str, dest: str, price: int | None, depart: str, stops: str,
     return ""
 
 
+def _alt(pairs, explorer) -> list[tuple[str, str]]:
+    """Other dates for a lead: its own other pairs, then the dates Google Explorer shows for the route."""
+    alt = [tuple(p) for p in pairs[1:]]
+    if explorer and explorer[1] not in [tuple(p) for p in pairs]:
+        alt.append(explorer[1])
+    return alt
+
+
 def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, signal_geo: dict[str, dict],
                deals: dict[str, dict], today: date, limit: int = C.FLIGHT_NEW_MAX) -> list[FlightCandidate]:
     """List B: all leads, then the lowest Explorer prices (below the benchmarks first),
-    spread across regions (at least 2 per region when there are some)."""
+    spread across regions and departure airports (at least 2 each when there are some)."""
     route_price, dest_count = _route_state(deals)
     taken: set[tuple[str, str]] = set()
     out: list[FlightCandidate] = []
+
+    # Explorer dates for each route (the cheapest row): a lead tries them when its own dates fail
+    ex_dates: dict[tuple[str, str], tuple[int, tuple[str, str]]] = {}
+    for r in rows:
+        g, dates = geo.get(r.city), explore_dates(r, today)
+        k = (r.origin, g["iata"]) if g else None
+        if k and dates and (k not in ex_dates or r.price < ex_dates[k][0]):
+            ex_dates[k] = (r.price, tuple(dates))
 
     # 1. leads from the deal sites, no price condition
     for s in signals:
@@ -89,7 +105,8 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
         out.append(FlightCandidate(
             origin=s.origin, dest=g["iata"], dest_city=s.destination, country=g["country"], region=g["region"],
             depart=dep, ret=ret, url=flights_url(s.origin, g["iata"], dep, ret), source=s.source,
-            seen_price=s.price, alt_dates=list(s.pairs[1:]), threshold_region=threshold_region(g["region"], g.get("cc", ""))))
+            seen_price=s.price, alt_dates=_alt(s.pairs, ex_dates.get(k)),
+            threshold_region=threshold_region(g["region"], g.get("cc", ""))))
 
     # 2. Explorer: one row per route (the cheapest), skip rules
     best: dict[tuple[str, str], tuple[ExploreRow, dict, tuple[str, str]]] = {}
@@ -121,7 +138,9 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
     per_dest = Counter(c.dest for c in out)
 
     def add(c: FlightCandidate) -> bool:
-        if len(out) >= limit or (c.origin, c.dest) in taken or dest_count[c.dest] + per_dest[c.dest] >= C.MAX_ACTIVE_PER_DEST:
+        replaces = (c.origin, c.dest) in route_price
+        if len(out) >= limit or (c.origin, c.dest) in taken or \
+                (not replaces and dest_count[c.dest] + per_dest[c.dest] >= C.MAX_ACTIVE_PER_DEST):
             return False
         taken.add((c.origin, c.dest))
         per_dest[c.dest] += 1
@@ -138,7 +157,14 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
             if n >= C.MIN_PER_REGION:
                 break
             n += add(c)
-    # 2b. then the best price / benchmark ratios, below the benchmarks first
+    # 2b. at least 2 per departure airport (BTV and PBG have one page each), best ratio first
+    for org in sorted({c.origin for c in pool}):
+        n = sum(1 for c in out if c.origin == org)
+        for c in [c for c in under + over if c.origin == org]:
+            if n >= C.MIN_PER_ORIGIN:
+                break
+            n += add(c)
+    # 2c. then the best price / benchmark ratios, below the benchmarks first
     for c in under + over:
         add(c)
     return out

@@ -65,7 +65,9 @@ def test_flight_new_rules():
     sig = Signal("YULdeals", "YUL", "Cancún", 399, pairs=[("2027-03-02", "2027-03-09"), ("2027-03-16", "2027-03-23")])
     out = select.flight_new(rows, geo, [sig], {"Cancún": geo["Cancún"]}, deals, TODAY)
     got = [(c.origin, c.dest, c.depart, c.source) for c in out]
-    assert got[0] == ("YUL", "CUN", "2027-03-02", "YULdeals") and out[0].alt_dates == [("2027-03-16", "2027-03-23")]
+    # the lead also tries the dates Google Explorer shows for the same route
+    assert got[0] == ("YUL", "CUN", "2027-03-02", "YULdeals")
+    assert out[0].alt_dates == [("2027-03-16", "2027-03-23"), ("2027-02-01", "2027-02-08")]
     assert ("YUL", "CDG", "2027-02-01", "Explorer") in got and ("YUL", "CDG", "2027-02-03", "Explorer") not in got
     assert not any(d in ("LIS", "ATH") for _, d, _, _ in got)
     assert got[-1][1] == "DSS"
@@ -178,3 +180,24 @@ def test_explore_tries_other_wording_when_region_ignored():
     rows, problems = scan_explore(b, None, {"YUL": ["Europe"]})
     assert rows and not problems
     assert len(b.urls) == 3 and "Flights%20from%20Montreal%20to%20Europe" in b.urls[-1]
+
+
+def test_cheaper_deal_replaces_route_even_when_destination_is_full():
+    deals = {"a": deal("YUL", "POP", "2027-03-29", price=500), "b": deal("YQB", "POP", "2027-01-21", price=617)}
+    geo = {"Puerto Plata": {"iata": "POP", "country": "", "region": "Caraïbes", "cc": "DO"}}
+    rows = [ExploreRow("Puerto Plata", "15–22 mars 2027", "Sans escale", "4 h", 408, "YUL", "Caribbean")]
+    assert [c.dest for c in select.flight_new(rows, geo, [], {}, deals, TODAY)] == ["POP"]
+    rows = [ExploreRow("Puerto Plata", "15–22 mars 2027", "Sans escale", "4 h", 408, "YOW", "Caribbean")]
+    assert select.flight_new(rows, geo, [], {}, deals, TODAY) == []      # new route: destination full
+
+
+def test_each_origin_gets_its_best_routes_checked():
+    geo, rows = {}, []
+    for i in range(8):
+        code = ["MIA", "FLL", "TPA", "MCO", "LAS", "PHX", "AUS", "ORD"][i]
+        geo[code] = {"iata": code, "country": "États-Unis", "region": "États-Unis", "cc": "US"}
+        rows.append(ExploreRow(code, "1–8 févr. 2027", "Sans escale", "3 h", 150 + i, "YUL", "anywhere"))
+    geo["MSY"] = {"iata": "MSY", "country": "États-Unis", "region": "États-Unis", "cc": "US"}
+    rows.append(ExploreRow("MSY", "14–22 févr. 2027", "1 escale", "6 h", 426, "BTV", "anywhere"))
+    out = select.flight_new(rows, geo, [], {}, {}, TODAY, limit=4)
+    assert ("BTV", "MSY") in [(c.origin, c.dest) for c in out]

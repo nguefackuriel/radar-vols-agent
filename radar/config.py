@@ -65,6 +65,7 @@ FLIGHT_MAX_MINUTES = 30 * 60    # trips longer than 30 h are skipped
 FLIGHT_MAX_STOPS = 2            # 3 stops or more are skipped
 ROUTE_BETTER_BY = 0.10          # route already active: only if at least 10 % cheaper
 MIN_PER_REGION = 2
+MIN_PER_ORIGIN = 2               # each departure airport gets its best routes checked, even above the benchmarks
 FLIGHT_MIN_PCT = 15             # publish threshold
 FLIGHT_EXPIRE_LEAD_DAYS = 3
 FLIGHT_EXPIRE_UNSEEN_DAYS = 4
