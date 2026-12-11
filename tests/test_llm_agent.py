@@ -288,3 +288,17 @@ def test_sitemap_gives_newest_articles_as_links():
                                                  "https://yuldeals.com/montreal-to-recife-brazil-645-roundtrip"]
     assert page["links"][0]["title"] == "montreal to faro portugal 584 roundtrip (2026-12-09)"
     assert "584" in page["price_lines"][0]
+
+
+def test_lead_without_any_date_is_kept():
+    from radar.signals import SignalReader
+    r = SignalReader(llm=None, today=date(2026, 12, 11), http=object())
+    r.texts = {"https://yuldeals.com/": "Montreal to Lisbon, Porto or Faro $499 to $588, Faro $584"}
+    r.home = {"https://yuldeals.com"}
+    site = {"source": "YULdeals", "origin": "YUL"}
+    sig, why = r._check({"origin": "YUL", "destination": "Faro", "price": 584, "published": "2026-12-09",
+                         "article": "https://yuldeals.com/"}, site)
+    assert sig is not None and sig.pairs == [] and why == ""
+    sig, why = r._check({"origin": "YUL", "destination": "Faro", "price": 584, "published": "2026-12-09",
+                         "article": "https://yuldeals.com/", "months": ["2026-01"]}, site)
+    assert sig is None and "after today" in why

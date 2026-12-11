@@ -76,6 +76,17 @@ def _alt(pairs, explorer) -> list[tuple[str, str]]:
     return alt
 
 
+def _no_date_pairs(explorer, today: date) -> list[tuple[str, str]]:
+    """Dates for a lead whose article gives none: the Explorer dates of the route, else one week
+    next month and one the month after (Tuesday after the 8th, like months-only leads)."""
+    from .signals import month_pairs
+    out = [tuple(explorer[1])] if explorer else []
+    first = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
+    second = (first + timedelta(days=32)).replace(day=1)
+    out += [month_pairs(first.strftime("%Y-%m"), 1)[0], month_pairs(second.strftime("%Y-%m"), 1)[0]]
+    return out[:2]
+
+
 def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, signal_geo: dict[str, dict],
                deals: dict[str, dict], today: date, limit: int = C.FLIGHT_NEW_MAX) -> list[FlightCandidate]:
     """List B: all leads, then the lowest Explorer prices (below the benchmarks first),
@@ -97,15 +108,16 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
         g = signal_geo.get(s.destination)
         if not g or len(out) >= limit:
             continue
-        dep, ret = s.pairs[0]
         k = (s.origin, g["iata"])
+        pairs = list(s.pairs) or _no_date_pairs(ex_dates.get(k), today)   # article with no travel dates
+        dep, ret = pairs[0]
         if k in taken or excluded(s.origin, g["iata"], s.price, dep, "", "", route_price, dest_count, today):
             continue
         taken.add(k)
         out.append(FlightCandidate(
             origin=s.origin, dest=g["iata"], dest_city=s.destination, country=g["country"], region=g["region"],
             depart=dep, ret=ret, url=flights_url(s.origin, g["iata"], dep, ret), source=s.source,
-            seen_price=s.price, alt_dates=_alt(s.pairs, ex_dates.get(k)),
+            seen_price=s.price, alt_dates=_alt(pairs, ex_dates.get(k)),
             threshold_region=threshold_region(g["region"], g.get("cc", ""))))
 
     # 2. Explorer: one row per route (the cheapest), skip rules

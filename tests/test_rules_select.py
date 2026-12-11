@@ -201,3 +201,14 @@ def test_each_origin_gets_its_best_routes_checked():
     rows.append(ExploreRow("MSY", "14–22 févr. 2027", "1 escale", "6 h", 426, "BTV", "anywhere"))
     out = select.flight_new(rows, geo, [], {}, {}, TODAY, limit=4)
     assert ("BTV", "MSY") in [(c.origin, c.dest) for c in out]
+
+
+def test_lead_without_dates_uses_explorer_dates_or_next_months():
+    geo = {"Faro": {"iata": "FAO", "country": "Portugal", "region": "Europe", "cc": "PT"},
+           "Porto": {"iata": "OPO", "country": "Portugal", "region": "Europe", "cc": "PT"}}
+    rows = [ExploreRow("Faro", "9–21 avr. 2027", "1 escale", "9 h", 725, "YUL", "Europe")]
+    leads = [Signal("YULdeals", "YUL", "Faro", 584), Signal("YULdeals", "YUL", "Porto", 588)]
+    out = select.flight_new(rows, geo, leads, geo, {}, TODAY)
+    faro, porto = out[0], out[1]
+    assert (faro.dest, faro.depart, faro.ret) == ("FAO", "2027-04-09", "2027-04-21")
+    assert porto.dest == "OPO" and porto.depart.startswith("2027-01") and porto.alt_dates[0][0].startswith("2027-02")

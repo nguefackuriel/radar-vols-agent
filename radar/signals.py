@@ -275,8 +275,9 @@ class SignalReader:
             pairs = month_pairs(months[0], 2) if len(months) == 1 else \
                 [month_pairs(months[0], 1)[0], month_pairs(months[1], 1)[0]]
             pairs = [p for p in pairs if date.fromisoformat(p[0]) > self.today]
-        if not pairs:
-            return None, "no future date: give date_pairs (YYYY-MM-DD) or months (YYYY-MM)"
+        if not pairs and (sig.get("date_pairs") or sig.get("months")):
+            return None, "no future date: give date_pairs (YYYY-MM-DD) or months (YYYY-MM) after today"
+        # no dates at all: kept, the route is checked on the dates Explorer shows (else next months)
         return Signal(site["source"], origin, dest, price, str(sig.get("airline") or ""), pub.isoformat(),
                       str(sig.get("article") or ""), pairs[:2], str(sig.get("country") or "").strip()), ""
 
@@ -321,7 +322,8 @@ class SignalReader:
             "that lead. 4) call finish when you are done (even with no lead).\n"
             "Each page comes with price_lines (the lines of the page that hold a price), date_lines (the lines "
             "that name a month) and links (deal-looking links first). When an article gives travel months but "
-            "no exact dates (\"January to March\"), send months as YYYY-MM instead of date_pairs. "
+            "no exact dates (\"January to March\"), send months as YYYY-MM instead of date_pairs. If the article "
+            "gives no travel dates or months at all, save the lead without date_pairs and months. "
             "An article that covers several cities: save one lead per city with the price written for that "
             "city; if a city has no price of its own, use the lowest price of the article. If the home page itself lists deals with their price and date, you can save them with "
             "article = the home page URL. Turn relative dates ('il y a 2 jours', '2 days ago') into YYYY-MM-DD "
