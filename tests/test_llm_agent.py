@@ -275,3 +275,16 @@ def test_guessed_address_gets_not_found():
     r.texts = {"https://yuldeals.com/": "home"}           # home already read
     out = r.fetch("https://yuldeals.com/montreal-to-lisbon-porto-faro-portugal-499-588-roundtrip")
     assert "page not found (404)" in out["error"] and "Do not guess" in out["error"]
+
+
+def test_sitemap_gives_newest_articles_as_links():
+    from radar.signals import html_to_page
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+           '<url><loc>https://yuldeals.com/montreal-to-recife-brazil-645-roundtrip</loc><lastmod>2026-11-13</lastmod></url>'
+           '<url><loc>https://yuldeals.com/montreal-to-faro-portugal-584-roundtrip</loc><lastmod>2026-12-09T10:00:00Z</lastmod></url>'
+           '<url><loc>https://other.com/x</loc><lastmod>2026-12-10</lastmod></url></urlset>')
+    page = html_to_page("https://yuldeals.com/sitemap.xml", xml)
+    assert [l["url"] for l in page["links"]] == ["https://yuldeals.com/montreal-to-faro-portugal-584-roundtrip",
+                                                 "https://yuldeals.com/montreal-to-recife-brazil-645-roundtrip"]
+    assert page["links"][0]["title"] == "montreal to faro portugal 584 roundtrip (2026-12-09)"
+    assert "584" in page["price_lines"][0]

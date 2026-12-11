@@ -71,8 +71,40 @@ MONTH = re.compile(r"\b(jan(uary|vier)?|f[eé]b(ruary|vrier)?|mar(ch|s)|apr(il)?
 DEALISH = re.compile(r"deal|aubaine|vol-|flight|roundtrip|aller-retour|round-trip", re.I)
 
 
+def feed_to_page(url: str, xml: str) -> dict | None:
+    """Sitemap, RSS or Atom feed: newest addresses first, as links (a sitemap has no <a> tags)."""
+    head = xml[:600].lower()
+    if not any(t in head for t in ("<urlset", "<sitemapindex", "<rss", "<feed")):
+        return None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        soup = BeautifulSoup(xml, "html.parser")
+    items = []
+    for e in soup.find_all(["url", "sitemap", "item", "entry"]):
+        loc = e.find("loc")
+        link = e.find("link")
+        href = (loc.get_text(strip=True) if loc else
+                (link.get("href") or link.get_text(strip=True)) if link else "")
+        when = next((t.get_text(strip=True) for t in e.find_all(["lastmod", "pubdate", "updated", "published"])), "")
+        title = e.find("title")
+        name = title.get_text(" ", strip=True) if title else \
+            urlparse(href).path.strip("/").split("/")[-1].replace("-", " ")
+        if href and allowed(href):
+            items.append((when, href, name))
+    items.sort(key=lambda x: x[0], reverse=True)          # ISO dates sort as text; RFC 822 dates stay in order
+    links = [{"title": f"{name[:120]} ({when[:10]})" if when else name[:130], "url": href}
+             for when, href, name in items[:60]]
+    lines = [l["title"] for l in links]
+    return {"url": url, "text": "\n".join(lines), "links": links,
+            "price_lines": [l for l in lines if PRICE.search(l) or re.search(r"\b\d{3,4}\b", l)][:60],
+            "date_lines": []}
+
+
 def html_to_page(url: str, html: str) -> dict:
     """Page text, the lines that hold a price, and the links (deal-looking links first)."""
+    feed = feed_to_page(url, html)
+    if feed is not None:
+        return feed
     with warnings.catch_warnings():                    # sitemaps and feeds are XML: parsed as text anyway
         warnings.simplefilter("ignore")
         soup = BeautifulSoup(html, "html.parser")
@@ -297,7 +329,8 @@ class SignalReader:
             "deal YOW. Copy prices exactly as written on the page. Skip prices in US$, €, £ and points deals "
             "(\"60k + 90$ taxes\"). A link title often holds the whole deal (city, months, date, price): use it "
             "to pick deals, then open the deal page for the exact dates. Open only addresses listed in links, "
-            "copied exactly: never build an address from a title. Ignore banners such as \"Ce deal est "
+            "copied exactly: never build an address from a title. If the home page has no link to an article, "
+            "fetch /sitemap.xml on the same site: it lists the article addresses, newest first, with their date. Ignore banners such as \"Ce deal est "
             "probablement expiré\": they are shown on every deal page; Google Flights checks each lead later. "
             "Every recent cash deal from the departure city is a lead: save each one with record_signal before "
             "you call finish."
