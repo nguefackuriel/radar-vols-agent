@@ -212,3 +212,11 @@ def test_lead_without_dates_uses_explorer_dates_or_next_months():
     faro, porto = out[0], out[1]
     assert (faro.dest, faro.depart, faro.ret) == ("FAO", "2027-04-09", "2027-04-21")
     assert porto.dest == "OPO" and porto.depart.startswith("2027-01") and porto.alt_dates[0][0].startswith("2027-02")
+
+
+def test_lead_months_put_explorer_dates_first():
+    geo = {"Faro": {"iata": "FAO", "country": "Portugal", "region": "Europe", "cc": "PT"}}
+    rows = [ExploreRow("Faro", "9–21 avr. 2027", "1 escale", "9 h", 725, "YUL", "Europe")]
+    lead = Signal("YULdeals", "YUL", "Faro", 584, pairs=[("2027-01-12", "2027-01-19")], months=["2027-01", "2027-04"])
+    c = select.flight_new(rows, geo, [lead], geo, {}, TODAY)[0]
+    assert (c.depart, c.ret) == ("2027-04-09", "2027-04-21") and c.alt_dates == [("2027-01-12", "2027-01-19")]

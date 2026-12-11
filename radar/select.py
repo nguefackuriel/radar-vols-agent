@@ -109,7 +109,10 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
         if not g or len(out) >= limit:
             continue
         k = (s.origin, g["iata"])
-        pairs = list(s.pairs) or _no_date_pairs(ex_dates.get(k), today)   # article with no travel dates
+        ex = ex_dates.get(k)
+        pairs = list(s.pairs) or _no_date_pairs(ex, today)      # article with no travel dates
+        if ex and s.pairs and ex[1][0][:7] in (getattr(s, "months", None) or []):
+            pairs = [tuple(ex[1])] + [q for q in pairs if tuple(q) != tuple(ex[1])]   # Explorer dates first
         dep, ret = pairs[0]
         if k in taken or excluded(s.origin, g["iata"], s.price, dep, "", "", route_price, dest_count, today):
             continue
@@ -117,7 +120,7 @@ def flight_new(rows: list[ExploreRow], geo: dict[str, dict], signals: list, sign
         out.append(FlightCandidate(
             origin=s.origin, dest=g["iata"], dest_city=s.destination, country=g["country"], region=g["region"],
             depart=dep, ret=ret, url=flights_url(s.origin, g["iata"], dep, ret), source=s.source,
-            seen_price=s.price, alt_dates=_alt(pairs, ex_dates.get(k)),
+            seen_price=s.price, alt_dates=_alt(pairs, ex),
             threshold_region=threshold_region(g["region"], g.get("cc", ""))))
 
     # 2. Explorer: one row per route (the cheapest), skip rules

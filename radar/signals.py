@@ -45,6 +45,7 @@ class Signal:
     article: str = ""
     pairs: list[tuple[str, str]] = field(default_factory=list)
     country: str = ""          # country or province, as written (Sydney, Nouvelle-Écosse is not Sydney, Australia)
+    months: list[str] = field(default_factory=list)   # travel months still to come, as given by the article
 
     @property
     def place(self) -> str:
@@ -270,17 +271,28 @@ class SignalReader:
                 continue
             if a > self.today and b > a:
                 pairs.append((a.isoformat(), b.isoformat()))
-        months = [m for m in (sig.get("months") or []) if re.match(r"^\d{4}-\d{2}$", str(m))]
+        # months: keep the travel months still to come ("September to May" sent in December -> Jan..May)
+        lead = (self.today + timedelta(days=5)).isoformat()
+        months = sorted({str(m) for m in (sig.get("months") or []) if re.match(r"^\d{4}-\d{2}$", str(m))
+                         and str(m) >= self.today.strftime("%Y-%m")})
         if not pairs and months:
-            pairs = month_pairs(months[0], 2) if len(months) == 1 else \
-                [month_pairs(months[0], 1)[0], month_pairs(months[1], 1)[0]]
-            pairs = [p for p in pairs if date.fromisoformat(p[0]) > self.today]
+            cand = [q for m in months for q in month_pairs(m, 2)]
+            cand = [q for q in cand if q[0] >= lead]
+            if len({q[0][:7] for q in cand}) <= 1:
+                pairs = cand[:2]                          # one month: two weeks in it
+            else:
+                seen_m: set = set()
+                for q in cand:                            # several months: one week in each of the first two
+                    if q[0][:7] not in seen_m and len(pairs) < 2:
+                        seen_m.add(q[0][:7])
+                        pairs.append(q)
         if not pairs and (sig.get("date_pairs") or sig.get("months")):
             log.info("%s %s: dates given are past or unreadable (%s / %s), Explorer dates will be used",
                      site["source"], sig.get("destination"), sig.get("date_pairs"), sig.get("months"))
         # no usable dates: kept, the route is checked on the dates Explorer shows (else next months)
         return Signal(site["source"], origin, dest, price, str(sig.get("airline") or ""), pub.isoformat(),
-                      str(sig.get("article") or ""), pairs[:2], str(sig.get("country") or "").strip()), ""
+                      str(sig.get("article") or ""), pairs[:2], str(sig.get("country") or "").strip(),
+                      months), ""
 
     # ------------------------------------------------------------ agent
     def read_site(self, site: dict) -> list[Signal]:

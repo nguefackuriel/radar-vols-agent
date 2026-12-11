@@ -302,3 +302,16 @@ def test_lead_without_any_date_is_kept():
     sig, why = r._check({"origin": "YUL", "destination": "Faro", "price": 584, "published": "2026-12-09",
                          "article": "https://yuldeals.com/", "months": ["2026-01"]}, site)
     assert sig is not None and sig.pairs == []          # past month: kept, Explorer dates will be used
+
+
+def test_months_keep_only_those_to_come():
+    from radar.signals import SignalReader
+    r = SignalReader(llm=None, today=date(2026, 12, 11), http=object())
+    r.texts = {"https://yuldeals.com/": "Montreal to Faro $584"}
+    r.home = {"https://yuldeals.com"}
+    sig, _ = r._check({"origin": "YUL", "destination": "Faro", "price": 584, "published": "2026-12-09",
+                       "article": "https://yuldeals.com/",
+                       "months": ["2026-09", "2026-10", "2026-12", "2027-01", "2027-02", "2027-04"]},
+                      {"source": "YULdeals", "origin": "YUL"})
+    assert sig.pairs == [("2026-12-22", "2026-12-29"), ("2027-01-12", "2027-01-19")]
+    assert sig.months == ["2026-12", "2027-01", "2027-02", "2027-04"]
