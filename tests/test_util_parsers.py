@@ -115,3 +115,11 @@ def test_hotel_plan_matches_production_history(reference):
             assert exp[city] == checkin, (day, city)
             checked += 1
     assert checked > 50
+
+
+def test_rental_hotel_name_is_cut_at_the_bar():
+    from radar.parsers import short_hotel_name
+    long = ("Privilege Mont-Tremblant | Rent a Chalet or Condo a Louer | Golf and Ski Resort | "
+            "Laurentides / Laurentians CITQ #310097")
+    assert short_hotel_name(long) == "Privilege Mont-Tremblant"
+    assert short_hotel_name("Hôtel|Spa Le Nordik") == "Hôtel|Spa Le Nordik"

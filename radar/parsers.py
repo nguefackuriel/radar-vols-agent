@@ -153,7 +153,7 @@ def parse_hotel_scan(out: str) -> HotelScan:
         parts = line.split(";")
         if len(parts) < 7:
             continue
-        name = ";".join(parts[:-6]).strip()
+        name = short_hotel_name(";".join(parts[:-6]))
         price, pct, rating, reviews, cat, url = [p.strip() for p in parts[-6:]]
         r = rating_num(rating)
         if not name or not digits(price) or not digits(pct) or r is None:
@@ -200,10 +200,16 @@ class HotelCheck:
         return parts[-2] if len(parts) >= 3 else ""
 
 
+def short_hotel_name(name: str) -> str:
+    """Rental listings put a sales pitch after '|' ("Privilege Mont-Tremblant | Rent a Chalet ...
+    CITQ #310097"): keep the name before it, as the production agent does."""
+    return re.split(r"\s+\|\s+", (name or "").strip())[0].strip()
+
+
 def parse_hotel_check(out: str) -> HotelCheck:
     p = [x.strip() for x in (out or "").split(" ## ")]
     p += [""] * (10 - len(p))
-    return HotelCheck(name=p[0], trend=p[1], price=digits(p[2]), pct=digits(p[3]), address=spaces(p[4]),
+    return HotelCheck(name=short_hotel_name(p[0]), trend=p[1], price=digits(p[2]), pct=digits(p[3]), address=spaces(p[4]),
                       category=p[5], rating=rating_num(p[6]) if p[6] else None, reviews=p[7],
                       shown_dates=p[8], url=p[9])
 

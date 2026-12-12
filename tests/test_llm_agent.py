@@ -313,5 +313,5 @@ def test_months_keep_only_those_to_come():
                        "article": "https://yuldeals.com/",
                        "months": ["2026-09", "2026-10", "2026-12", "2027-01", "2027-02", "2027-04"]},
                       {"source": "YULdeals", "origin": "YUL"})
-    assert sig.pairs == [("2026-12-22", "2026-12-29"), ("2027-01-12", "2027-01-19")]
-    assert sig.months == ["2026-12", "2027-01", "2027-02", "2027-04"]
+    assert sig.pairs == [("2027-01-12", "2027-01-19"), ("2027-02-09", "2027-02-16")]
+    assert sig.months == ["2027-01", "2027-02", "2027-04"]

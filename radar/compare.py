@@ -101,6 +101,9 @@ def why_missed(r: dict, routes: dict) -> list[str]:
     for k in d["flights_prod_only"]:
         x = d["cf"][k]
         info = routes.get(f"{x['origin']}-{x['dest']}")
+        if info is None:                                  # on a page, but the city had no airport
+            info = next((v for k, v in routes.items() if k.startswith(f"{x['origin']}-?")
+                         and v.get("city", "").lower() == str(x.get("destCity", "")).lower()), None)
         if info is None:
             why = "the route was not on any Explorer page read by the open source agent"
             if x.get("source") and x["source"] != "Explorer":

@@ -275,6 +275,8 @@ class SignalReader:
         lead = (self.today + timedelta(days=5)).isoformat()
         months = sorted({str(m) for m in (sig.get("months") or []) if re.match(r"^\d{4}-\d{2}$", str(m))
                          and str(m) >= self.today.strftime("%Y-%m")})
+        if len(months) > 1 and months[0] == self.today.strftime("%Y-%m"):
+            months = months[1:]                           # the rest of this month is too close and too dear
         if not pairs and months:
             cand = [q for m in months for q in month_pairs(m, 2)]
             cand = [q for q in cand if q[0] >= lead]
