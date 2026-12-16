@@ -3,6 +3,9 @@
 set -uo pipefail
 . "$(dirname "$0")/lib-local.sh"
 LOG="data/logs/$(date +%F)-compare.log"
+if [ "${RADAR_MODE:-shadow}" = "live" ]; then
+  log "live mode: no shadow report" | tee -a "$LOG"; exit 0
+fi
 {
   ensure_system_deps || exit 1
   for _ in $(seq 1 12); do

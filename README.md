@@ -177,8 +177,13 @@ email drafts.
 2. `radar sync` (start again from the published state).
 3. In `.env`: `RADAR_MODE=live`, `GIT_TOKEN` with access to `radar-vols-montreal`, `SMTP_USER` and
    `SMTP_PASSWORD` (Gmail app password).
-4. Turn off the old scheduled task. Emails go separately to Stella and to Uriel, only when there
-   are new deals.
+4. Emails go separately to Stella and to Uriel, only when there are new deals.
+5. The old agent stays as a backup: it runs later in the morning and stops at once when the page
+   was already published that day (`meta.lastRunAt`). After a few quiet days it is paused, not
+   deleted, so it can take over again if this server is down.
+
+In live mode each run starts from the published `data.json` when it is newer than the local
+database (the backup agent published while this server was down), and the 10:45 report is skipped.
 
 ## Troubleshooting
 

@@ -92,6 +92,21 @@ def build(ctx: Ctx):
             log.info("starting state copied from the production agent (%s, last run %s): %d flights, %d hotels",
                      where, ref.get("meta", {}).get("lastRunAt"),
                      len(ref.get("deals", [])), len(ref.get("hotels", [])))
+        elif s.mode == "live" and ctx.reference is None:
+            # The published page is the truth: if the backup agent published (this server was down),
+            # start from its state; otherwise the page and the local database are the same.
+            local = (ctx.store.get("meta", "status") or {}).get("lastRunAt", "")
+            try:
+                ref = dataset.fetch_reference()
+                pub = ref.get("meta", {}).get("lastRunAt", "")
+                (s.run_dir(ctx.day) / "start.json").write_text(dataset.dumps(ref), encoding="utf-8")
+                if pub > local:
+                    ctx.store.replace_all(dataset.to_docs(ref))
+                    log.info("published state is newer (%s, local %s): starting from it", pub, local or "none")
+                else:
+                    log.info("starting from the local database (last run %s)", local)
+            except Exception as e:                        # page unreachable: carry on with the local state
+                log.warning("published state not read (%s): starting from the local database", e)
         n = geo.seed(list(ctx.store.all("deals").values()))
         if n:
             log.info("geo: learned %d city -> airport pairs from published data", n)
@@ -190,6 +205,8 @@ def build(ctx: Ctx):
         keep = ([] if want_h else ["hotelsLastRunAt", "hotelsScanned", "hotelsNew", "hotelCities"]) + \
                ([] if want_f else ["lastRunAt", "routesScanned", "dealsNew"])
         m.update({k: prev[k] for k in keep if k in prev})
+        if s.mode == "live":
+            m["publishedBy"] = "server"                   # the backup agent skips a day already published
         ctx.store.replace_all({"deals": deals, "hotels": hotels, "meta": {"status": m}})
         return {"flight_changes": fch, "hotel_changes": hch}
 

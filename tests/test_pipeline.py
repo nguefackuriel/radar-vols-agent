@@ -102,3 +102,18 @@ def test_signal_validation():
     _, err = r._check({"origin": "JFK", "destination": "Cancún", "price": 420, "published": "2026-12-07"}, site)
     assert "out of scope" in err
     assert r.fetch("https://evil.example.com/")["error"] == "domain not allowed"
+
+
+def test_live_starts_from_newer_published_state(tmp_path, reference, monkeypatch):
+    from radar import dataset as ds
+    ctx = make_ctx(tmp_path, None, FakeBrowser())
+    ctx.settings.mode = "live"
+    old = json.loads(json.dumps(reference))
+    old["meta"]["lastRunAt"] = "2026-12-01T13:23:00Z"
+    old["deals"] = old["deals"][:3]
+    ctx.store.replace_all(ds.to_docs(old))                 # local database from an older day
+    monkeypatch.setattr(ds, "fetch_reference", lambda *a, **k: reference)   # backup agent published since
+    run(ctx)
+    data = json.loads((ctx.settings.run_dir("2026-12-08") / "data.json").read_text())
+    assert data["meta"]["publishedBy"] == "server"
+    assert len(data["deals"]) > 3                         # started from the published state, not the local one
