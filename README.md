@@ -164,6 +164,7 @@ when going live, `radar-vols-montreal`), permission **Contents: Read and write**
 | `radar compare [--date YYYY-MM-DD] [--recheck] [--push]` | shadow mode report |
 | `radar doctor` | checks |
 | `radar sync` | import the state published by production (before going live) |
+| `radar live-check` | check the GitHub token (write access to both repos) and the Gmail login, fast, prints no secret |
 
 Without Docker: `scripts/run-local.sh`, `scripts/compare-local.sh`, `scripts/doctor-local.sh` (or,
 after `. .venv/bin/activate`, `xvfb-run -a radar <command>`). With Docker:

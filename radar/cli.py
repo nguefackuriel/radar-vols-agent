@@ -158,6 +158,42 @@ def cmd_page(a, s: Settings) -> int:
 
 
 # ------------------------------------------------------------------ doctor
+def _access_checks(s: Settings, check) -> None:
+    from .publish import can_push
+    for repo in dict.fromkeys([s.reports_repo, s.site_repo]):
+        check(f"GitHub token on {repo}", lambda repo=repo: can_push(s.git_token, repo))
+    if s.smtp_user:
+        import smtplib, ssl
+        def smtp():
+            with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, context=ssl.create_default_context(), timeout=30) as m:
+                m.login(s.smtp_user, s.smtp_password)
+            return True, f"login {s.smtp_user} (nothing sent)"
+        check("SMTP", smtp)
+
+
+def cmd_live_check(a, s: Settings) -> int:
+    """Quick check before going live: keys and settings, without opening Google or the model.
+    Never prints a secret."""
+    results = []
+
+    def check(name, fn):
+        try:
+            ok, info = fn()
+        except Exception as e:
+            ok, info = False, str(e).replace(s.git_token or "\0", "***").replace(s.smtp_password or "\0", "***")[:200]
+        results.append((ok, name, info))
+        print(f"{'OK ' if ok else 'BAD'} {name}: {info}")
+
+    check("RADAR_MODE", lambda: (s.mode in ("shadow", "live"), s.mode))
+    check("GIT_TOKEN", lambda: (bool(s.git_token), "set" if s.git_token else "empty"))
+    check("SMTP_USER / SMTP_PASSWORD", lambda: (bool(s.smtp_user and s.smtp_password),
+          f"{s.smtp_user or 'no user'}, password {'set' if s.smtp_password else 'empty'}"))
+    _access_checks(s, check)
+    bad = [n for ok, n, _ in results if not ok]
+    print("\nReady for live mode." if not bad else f"\nTo fix: {', '.join(bad)}")
+    return 1 if bad else 0
+
+
 def cmd_doctor(a, s: Settings) -> int:
     import httpx
     from .browser import Browser
@@ -225,16 +261,7 @@ def cmd_doctor(a, s: Settings) -> int:
     check("production data.json", lambda: (lambda d: (bool(d.get("deals")),
           f"{len(d['deals'])} flights, last run {d['meta'].get('lastRunAt')}"))(dataset.fetch_reference()))
     if s.git_token:
-        from .publish import _git
-        check("GitHub token", lambda: (bool(_git(["ls-remote", f"https://github.com/{s.site_repo}.git", "HEAD"],
-                                                  None, s.git_token, s)), s.site_repo))
-    if s.smtp_user:
-        import smtplib, ssl
-        def smtp():
-            with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, context=ssl.create_default_context(), timeout=30) as m:
-                m.login(s.smtp_user, s.smtp_password)
-            return True, f"login {s.smtp_user} (nothing sent)"
-        check("SMTP", smtp)
+        _access_checks(s, check)
     bad = [n for ok, n, _ in results if not ok]
     print("\nAll good." if not bad else f"\nTo fix: {', '.join(bad)}")
     return 1 if bad else 0
@@ -278,6 +305,7 @@ def main(argv=None) -> int:
     c.add_argument("--force", action="store_true")
     d = sub.add_parser("doctor", help="check the model, Google, the deal sites and the access keys")
     d.add_argument("--wait", type=int, default=60, help="seconds to wait for the model")
+    sub.add_parser("live-check", help="check the keys needed for live mode (fast, prints no secret)")
     a = p.parse_args(argv)
     load_dotenv(Path(".env"))
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
@@ -287,7 +315,7 @@ def main(argv=None) -> int:
     s = Settings()
     s.data_dir.mkdir(parents=True, exist_ok=True)
     return {"run": cmd_run, "sync": cmd_sync, "compare": cmd_compare, "doctor": cmd_doctor,
-            "signals": cmd_signals, "page": cmd_page}[a.cmd](a, s)
+            "signals": cmd_signals, "page": cmd_page, "live-check": cmd_live_check}[a.cmd](a, s)
 
 
 if __name__ == "__main__":

@@ -71,3 +71,15 @@ def publish_site(settings, data_json: str, stamp: str) -> tuple[bool, str]:
     except (GitError, subprocess.TimeoutExpired) as e:
         log.error("publish: %s", e)
         return False, str(e)[:200]
+
+
+def can_push(token: str, repo: str) -> tuple[bool, str]:
+    """Does the token have write access to the repo? Asks GitHub for the push service, sends nothing."""
+    import httpx
+    if not token:
+        return False, "GIT_TOKEN is empty"
+    r = httpx.get(f"https://github.com/{repo}.git/info/refs", params={"service": "git-receive-pack"},
+                  auth=("x-access-token", token), timeout=20)
+    if r.status_code == 200:
+        return True, f"write access to {repo}"
+    return False, f"no write access to {repo} (HTTP {r.status_code}): give the token Contents read and write on it"
