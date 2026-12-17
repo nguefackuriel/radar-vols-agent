@@ -27,6 +27,6 @@ while true; do
   if [ "$r" -le "$c" ]; then job="$ROOT/scripts/run-local.sh"; at=$r; else job="$ROOT/scripts/compare-local.sh"; at=$c; fi
   log "next job: $(basename "$job") at $(TZ=America/Toronto date -d "@$at" '+%F %H:%M')"
   sleep $(( at - $(date +%s) )) & wait $!     # wait: lets a kill stop the scheduler at once
-  bash "$job" >/dev/null 2>&1
+  ( forget_env .env; bash "$job" ) >/dev/null 2>&1
   log "$(basename "$job") done (code $?)"
 done

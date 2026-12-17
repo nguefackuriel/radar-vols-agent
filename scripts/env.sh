@@ -14,3 +14,14 @@ load_env() {
   done < "$file"
   return 0
 }
+
+# Forget the variables that come from a .env file, so that a long-lived process (the scheduler)
+# does not pass old values to its jobs: each job then reads .env again and sees the latest edit.
+forget_env() {
+  local file="${1:-.env}" line
+  [ -f "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)= ]] && unset "${BASH_REMATCH[2]}"
+  done < "$file"
+  return 0
+}
