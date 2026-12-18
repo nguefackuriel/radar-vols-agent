@@ -112,7 +112,7 @@ def _deliver(settings, msg: EmailMessage) -> None:
     ctx = ssl.create_default_context()
     errors = []
     for how, port in (("ssl", settings.smtp_port), ("starttls", 587)):
-        sent = False
+        sent, stage = False, "connect"
         try:
             if how == "ssl":
                 s = smtplib.SMTP_SSL(settings.smtp_host, port, context=ctx, timeout=60)
@@ -122,7 +122,9 @@ def _deliver(settings, msg: EmailMessage) -> None:
                 s.starttls(context=ctx)
                 s.ehlo()
             try:
+                stage = "login"
                 s.login(settings.smtp_user, settings.smtp_password)
+                stage = "send"
                 refused = s.send_message(msg)
                 sent = True
                 if refused:
@@ -137,9 +139,20 @@ def _deliver(settings, msg: EmailMessage) -> None:
             if sent:
                 return
             detail = str(e).replace(settings.smtp_password or "\0", "***")[:160]
-            errors.append(f"{how}:{port} {type(e).__name__} {detail}".strip())
+            errors.append(f"{how}:{port} at {stage}: {type(e).__name__} {detail}".strip())
             log.warning("email to %s: %s", msg["To"], errors[-1])
     raise RuntimeError("; ".join(errors))
+
+
+def _deliver_brevo(settings, to: str, subj: str, body: str) -> None:
+    """Send one email through Brevo's HTTPS API (for networks that drop SMTP)."""
+    import httpx
+    r = httpx.post("https://api.brevo.com/v3/smtp/email", timeout=60,
+                   headers={"api-key": settings.brevo_api_key, "accept": "application/json"},
+                   json={"sender": {"name": "Radar Vols Montréal", "email": settings.email_from},
+                         "to": [{"email": to}], "subject": subj, "textContent": body})
+    if r.status_code >= 300:
+        raise RuntimeError(f"brevo HTTP {r.status_code}: {r.text[:200]}")
 
 
 def send(settings, mails: list[tuple[str, str, str]]) -> list[str]:
@@ -147,6 +160,18 @@ def send(settings, mails: list[tuple[str, str, str]]) -> list[str]:
     allowed = {C.EMAIL_STELLA, C.EMAIL_URIEL}
     problems = []
     if not mails:
+        return problems
+    brevo = bool(getattr(settings, "brevo_api_key", "") and getattr(settings, "email_from", ""))
+    if brevo:
+        for to, subj, body in mails:
+            if to not in allowed:
+                problems.append(f"recipient refused: {to}")
+                continue
+            try:
+                _deliver_brevo(settings, to, subj, body)
+                log.info("email sent to %s (Brevo)", to)
+            except Exception as e:
+                problems.append(f"Courriel à {to} non envoyé : {str(e).replace(settings.brevo_api_key, '***')}")
         return problems
     if not settings.smtp_user or not settings.smtp_password:
         return ["emails not sent: SMTP_USER / SMTP_PASSWORD missing"]

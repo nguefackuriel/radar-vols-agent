@@ -160,3 +160,23 @@ def test_email_falls_back_to_starttls_and_counts_late_drop_as_sent(monkeypatch):
 
     assert notify.send(S(), [("nguefackuriel@gmail.com", "x", "y")]) == []
     assert sent == ["nguefackuriel@gmail.com"]
+
+
+def test_email_through_brevo_when_key_is_set(monkeypatch):
+    import httpx
+    from radar import notify
+    calls = []
+
+    def post(url, **kw):
+        calls.append((url, kw["json"]))
+        return httpx.Response(201, json={"messageId": "x"})
+
+    monkeypatch.setattr(httpx, "post", post)
+
+    class S:
+        brevo_api_key, email_from = "xkeysib-test", "nguefackuriel@gmail.com"
+        smtp_user = smtp_password = ""
+
+    assert notify.send(S(), [("stellakarl2001@gmail.com", "s", "b"), ("x@evil.com", "s", "b")]) == \
+        ["recipient refused: x@evil.com"]
+    assert len(calls) == 1 and calls[0][1]["to"] == [{"email": "stellakarl2001@gmail.com"}]

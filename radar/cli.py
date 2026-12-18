@@ -162,7 +162,13 @@ def _access_checks(s: Settings, check) -> None:
     from .publish import can_push
     for repo in dict.fromkeys([s.reports_repo, s.site_repo]):
         check(f"GitHub token on {repo}", lambda repo=repo: can_push(s.git_token, repo))
-    if s.smtp_user:
+    if s.brevo_api_key:
+        def brevo():
+            import httpx
+            r = httpx.get("https://api.brevo.com/v3/account", headers={"api-key": s.brevo_api_key}, timeout=20)
+            return r.status_code == 200, f"Brevo key {'accepted' if r.status_code == 200 else f'refused (HTTP {r.status_code})'}, sender {s.email_from or 'EMAIL_FROM missing'}"
+        check("Brevo (emails over HTTPS)", brevo)
+    elif s.smtp_user:
         import smtplib, ssl
         def smtp():
             with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, context=ssl.create_default_context(), timeout=30) as m:
@@ -209,8 +215,9 @@ def cmd_live_check(a, s: Settings) -> int:
 
     check("RADAR_MODE", lambda: (s.mode in ("shadow", "live"), s.mode))
     check("GIT_TOKEN", lambda: (bool(s.git_token), "set" if s.git_token else "empty"))
-    check("SMTP_USER / SMTP_PASSWORD", lambda: (bool(s.smtp_user and s.smtp_password),
-          f"{s.smtp_user or 'no user'}, password {'set' if s.smtp_password else 'empty'}"))
+    check("email settings", lambda: (bool((s.brevo_api_key and s.email_from) or (s.smtp_user and s.smtp_password)),
+          f"Brevo, sender {s.email_from}" if s.brevo_api_key else
+          f"SMTP {s.smtp_user or 'no user'}, password {'set' if s.smtp_password else 'empty'}"))
     _access_checks(s, check)
     bad = [n for ok, n, _ in results if not ok]
     print("\nReady for live mode." if not bad else f"\nTo fix: {', '.join(bad)}")

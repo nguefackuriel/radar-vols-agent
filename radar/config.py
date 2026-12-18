@@ -158,6 +158,9 @@ class Settings:
     smtp_port: int = field(default_factory=lambda: int(_env("SMTP_PORT", "465") or 465))
     smtp_user: str = field(default_factory=lambda: _env("SMTP_USER"))
     smtp_password: str = field(default_factory=lambda: _env("SMTP_PASSWORD"))
+    # Emails over HTTPS (Brevo) when the network drops SMTP: set BREVO_API_KEY and EMAIL_FROM
+    brevo_api_key: str = field(default_factory=lambda: _env("BREVO_API_KEY"))
+    email_from: str = field(default_factory=lambda: _env("EMAIL_FROM"))
 
     @property
     def db_path(self) -> Path:
