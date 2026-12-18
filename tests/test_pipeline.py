@@ -117,3 +117,46 @@ def test_live_starts_from_newer_published_state(tmp_path, reference, monkeypatch
     data = json.loads((ctx.settings.run_dir("2026-12-08") / "data.json").read_text())
     assert data["meta"]["publishedBy"] == "server"
     assert len(data["deals"]) > 3                         # started from the published state, not the local one
+
+
+def test_email_falls_back_to_starttls_and_counts_late_drop_as_sent(monkeypatch):
+    import smtplib
+    from radar import notify
+
+    sent = []
+
+    class Drop:
+        def __init__(self, *a, **k):
+            pass
+
+        def login(self, *a):
+            pass
+
+        def send_message(self, msg):
+            raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+
+        def quit(self):
+            pass
+
+    class Plain(Drop):
+        def ehlo(self):
+            pass
+
+        def starttls(self, **k):
+            pass
+
+        def send_message(self, msg):
+            sent.append(msg["To"])
+            return {}
+
+        def quit(self):
+            raise smtplib.SMTPServerDisconnected("closed")   # drop after sending: still sent
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Drop)
+    monkeypatch.setattr(smtplib, "SMTP", Plain)
+
+    class S:
+        smtp_host, smtp_port, smtp_user, smtp_password = "smtp.gmail.com", 465, "nguefackuriel@gmail.com", "pw"
+
+    assert notify.send(S(), [("nguefackuriel@gmail.com", "x", "y")]) == []
+    assert sent == ["nguefackuriel@gmail.com"]

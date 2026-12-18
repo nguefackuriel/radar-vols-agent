@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import smtplib
+from email.utils import formatdate, make_msgid
 import ssl
 from datetime import datetime
 from email.message import EmailMessage
@@ -105,6 +106,42 @@ def emails(deals, f_ids, hotels, h_ids, now: datetime, to_check: list[dict], exp
     return [(C.EMAIL_STELLA, subj, stella), (C.EMAIL_URIEL, subj, uriel)]
 
 
+def _deliver(settings, msg: EmailMessage) -> None:
+    """Send one message: SSL on the configured port (465), then STARTTLS on 587 if Gmail
+    drops the SSL connection. A drop after the message was accepted counts as sent."""
+    ctx = ssl.create_default_context()
+    errors = []
+    for how, port in (("ssl", settings.smtp_port), ("starttls", 587)):
+        sent = False
+        try:
+            if how == "ssl":
+                s = smtplib.SMTP_SSL(settings.smtp_host, port, context=ctx, timeout=60)
+            else:
+                s = smtplib.SMTP(settings.smtp_host, port, timeout=60)
+                s.ehlo()
+                s.starttls(context=ctx)
+                s.ehlo()
+            try:
+                s.login(settings.smtp_user, settings.smtp_password)
+                refused = s.send_message(msg)
+                sent = True
+                if refused:
+                    raise smtplib.SMTPRecipientsRefused(refused)
+            finally:
+                try:
+                    s.quit()
+                except Exception:
+                    pass                                  # closing failed: the message is already sent
+            return
+        except (smtplib.SMTPException, OSError) as e:
+            if sent:
+                return
+            detail = str(e).replace(settings.smtp_password or "\0", "***")[:160]
+            errors.append(f"{how}:{port} {type(e).__name__} {detail}".strip())
+            log.warning("email to %s: %s", msg["To"], errors[-1])
+    raise RuntimeError("; ".join(errors))
+
+
 def send(settings, mails: list[tuple[str, str, str]]) -> list[str]:
     """Send each email on its own (one recipient, no copy, no attachment)."""
     allowed = {C.EMAIL_STELLA, C.EMAIL_URIEL}
@@ -119,17 +156,14 @@ def send(settings, mails: list[tuple[str, str, str]]) -> list[str]:
             continue
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = settings.smtp_user, to, subj
+        msg["Date"] = formatdate(localtime=True)
+        msg["Message-ID"] = make_msgid(domain=settings.smtp_user.split("@")[-1])
         msg.set_content(body)
-        for attempt in range(2):
-            try:
-                with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port,
-                                      context=ssl.create_default_context(), timeout=60) as s:
-                    s.login(settings.smtp_user, settings.smtp_password)
-                    s.send_message(msg)
-                break
-            except (smtplib.SMTPException, OSError) as e:
-                if attempt:
-                    problems.append(f"Courriel à {to} non envoyé : {type(e).__name__}")
+        try:
+            _deliver(settings, msg)
+            log.info("email sent to %s", to)
+        except RuntimeError as e:
+            problems.append(f"Courriel à {to} non envoyé : {e}")
     return problems
 
 

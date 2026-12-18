@@ -171,6 +171,29 @@ def _access_checks(s: Settings, check) -> None:
         check("SMTP", smtp)
 
 
+def cmd_mail(a, s: Settings) -> int:
+    """--test: one short email to Uriel only. --day: send again the alert emails of that run."""
+    from . import config as C, notify
+    if a.test:
+        mails = [(C.EMAIL_URIEL, "Radar Vols Montréal : test d'envoi",
+                  "Test d'envoi du Radar. Si tu lis ceci, les courriels fonctionnent.")]
+    else:
+        d = s.run_dir(a.day) / "emails"
+        mails = []
+        for f in sorted(d.glob("*.txt")) if d.exists() else []:
+            head, body = f.read_text(encoding="utf-8").split("\n\n", 1)
+            h = dict(line.split(": ", 1) for line in head.splitlines())
+            mails.append((h["To"], h["Subject"], body.rstrip("\n")))
+        if not mails:
+            print(f"no saved email in {d}")
+            return 1
+    problems = notify.send(s, mails)
+    for to, subj, _ in mails:
+        bad = [p for p in problems if to in p]
+        print(("NOT SENT " + bad[0]) if bad else f"sent to {to}: {subj}")
+    return 1 if problems else 0
+
+
 def cmd_live_check(a, s: Settings) -> int:
     """Quick check before going live: keys and settings, without opening Google or the model.
     Never prints a secret."""
@@ -306,6 +329,10 @@ def main(argv=None) -> int:
     d = sub.add_parser("doctor", help="check the model, Google, the deal sites and the access keys")
     d.add_argument("--wait", type=int, default=60, help="seconds to wait for the model")
     sub.add_parser("live-check", help="check the keys needed for live mode (fast, prints no secret)")
+    m = sub.add_parser("mail", help="send a test email to Uriel, or send again the emails of a run")
+    mg = m.add_mutually_exclusive_group(required=True)
+    mg.add_argument("--test", action="store_true", help="one short email to Uriel only")
+    mg.add_argument("--day", help="YYYY-MM-DD: send again that run's alert emails (Stella and Uriel)")
     a = p.parse_args(argv)
     load_dotenv(Path(".env"))
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
@@ -315,7 +342,7 @@ def main(argv=None) -> int:
     s = Settings()
     s.data_dir.mkdir(parents=True, exist_ok=True)
     return {"run": cmd_run, "sync": cmd_sync, "compare": cmd_compare, "doctor": cmd_doctor,
-            "signals": cmd_signals, "page": cmd_page, "live-check": cmd_live_check}[a.cmd](a, s)
+            "signals": cmd_signals, "page": cmd_page, "live-check": cmd_live_check, "mail": cmd_mail}[a.cmd](a, s)
 
 
 if __name__ == "__main__":
